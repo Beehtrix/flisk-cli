@@ -159,7 +159,7 @@ export async function openFirstFrontend(projectRootOverride, options = {}) {
         return null;
     }
     const targets = await listFrontendTargets(projectRoot);
-    if (options.resource !== undefined) {
+    if (options.resource !== undefined && selectFrontends(targets, options.resource).length === 0) {
         const problem = explainUnopenableName(options.resource, targets, discoverResourcesWithProblems(projectRoot).resources);
         if (problem) {
             new FliskError(problem.message, problem.suggestions).display();
@@ -259,7 +259,7 @@ export const openCommand = new Command("open")
                 throw new JsonCommandError("NOT_IN_PROJECT", "Not in a Flisk project, so there is no frontend to open.", ["Run `flisk project --yes` first, or `flisk open` inside a project."]);
             }
             const targets = await listFrontendTargets(projectRoot);
-            if (resource !== undefined) {
+            if (resource !== undefined && selectFrontends(targets, resource).length === 0) {
                 const problem = explainUnopenableName(resource, targets, discoverResourcesWithProblems(projectRoot).resources);
                 if (problem) {
                     throw new JsonCommandError("UNKNOWN_FRONTEND", problem.message, problem.suggestions);

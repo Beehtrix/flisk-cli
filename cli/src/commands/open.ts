@@ -192,7 +192,7 @@ export async function openFirstFrontend(
   }
 
   const targets = await listFrontendTargets(projectRoot);
-  if (options.resource !== undefined) {
+  if (options.resource !== undefined && selectFrontends(targets, options.resource).length === 0) {
     const problem = explainUnopenableName(
       options.resource,
       targets,
@@ -324,7 +324,7 @@ export const openCommand = new Command("open")
           );
         }
         const targets = await listFrontendTargets(projectRoot);
-        if (resource !== undefined) {
+        if (resource !== undefined && selectFrontends(targets, resource).length === 0) {
           const problem = explainUnopenableName(
             resource,
             targets,

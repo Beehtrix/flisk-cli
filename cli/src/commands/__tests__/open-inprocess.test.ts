@@ -401,6 +401,18 @@ describe("flisk open, in process", () => {
     expect(openUrl).not.toHaveBeenCalled();
   });
 
+  it("does not discover resources again when the named frontend exists", async () => {
+    const root = shopProject();
+    answer(() => 200);
+
+    await print(root);
+    const withoutName = vi.mocked(discoverResourcesWithProblems).mock.calls.length;
+    vi.mocked(discoverResourcesWithProblems).mockClear();
+    await print(root, ["storefront", "--print"]);
+
+    expect(vi.mocked(discoverResourcesWithProblems).mock.calls.length).toBe(withoutName);
+  });
+
   it("fails and lists the frontends when the name is not a frontend", async () => {
     const root = shopProject();
     answer(() => 200);
