@@ -112,7 +112,8 @@ export function explainUnopenableName(name, { targets, resources }) {
  * The reason a named resource cannot be opened, or undefined when no name was given or it is one
  * of the frontends. Resources are read again only in the failing case, so a valid name costs nothing.
  */
-function findNamedResourceProblem(projectRoot, name, targets) {
+function findNamedResourceProblem(options) {
+    const { projectRoot, name, targets } = options;
     if (name === undefined || selectFrontends(targets, name).length > 0)
         return undefined;
     return explainUnopenableName(name, {
@@ -171,7 +172,11 @@ export async function openFirstFrontend(projectRootOverride, options = {}) {
         return null;
     }
     const targets = await listFrontendTargets(projectRoot);
-    const namedProblem = findNamedResourceProblem(projectRoot, options.resource, targets);
+    const namedProblem = findNamedResourceProblem({
+        projectRoot,
+        name: options.resource,
+        targets,
+    });
     if (namedProblem) {
         new FliskError(namedProblem.message, namedProblem.suggestions).display();
         return null;
@@ -269,7 +274,7 @@ export const openCommand = new Command("open")
                 throw new JsonCommandError("NOT_IN_PROJECT", "Not in a Flisk project, so there is no frontend to open.", ["Run `flisk project --yes` first, or `flisk open` inside a project."]);
             }
             const targets = await listFrontendTargets(projectRoot);
-            const namedProblem = findNamedResourceProblem(projectRoot, resource, targets);
+            const namedProblem = findNamedResourceProblem({ projectRoot, name: resource, targets });
             if (namedProblem) {
                 throw new JsonCommandError("UNKNOWN_FRONTEND", namedProblem.message, namedProblem.suggestions);
             }

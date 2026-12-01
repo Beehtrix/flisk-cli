@@ -133,11 +133,12 @@ export function explainUnopenableName(
  * The reason a named resource cannot be opened, or undefined when no name was given or it is one
  * of the frontends. Resources are read again only in the failing case, so a valid name costs nothing.
  */
-function findNamedResourceProblem(
-  projectRoot: string,
-  name: string | undefined,
-  targets: FrontendTarget[],
-): NamedResourceProblem | undefined {
+function findNamedResourceProblem(options: {
+  projectRoot: string;
+  name: string | undefined;
+  targets: FrontendTarget[];
+}): NamedResourceProblem | undefined {
+  const { projectRoot, name, targets } = options;
   if (name === undefined || selectFrontends(targets, name).length > 0) return undefined;
   return explainUnopenableName(name, {
     targets,
@@ -207,7 +208,11 @@ export async function openFirstFrontend(
   }
 
   const targets = await listFrontendTargets(projectRoot);
-  const namedProblem = findNamedResourceProblem(projectRoot, options.resource, targets);
+  const namedProblem = findNamedResourceProblem({
+    projectRoot,
+    name: options.resource,
+    targets,
+  });
   if (namedProblem) {
     new FliskError(namedProblem.message, namedProblem.suggestions).display();
     return null;
@@ -333,7 +338,7 @@ export const openCommand = new Command("open")
           );
         }
         const targets = await listFrontendTargets(projectRoot);
-        const namedProblem = findNamedResourceProblem(projectRoot, resource, targets);
+        const namedProblem = findNamedResourceProblem({ projectRoot, name: resource, targets });
         if (namedProblem) {
           throw new JsonCommandError(
             "UNKNOWN_FRONTEND",
