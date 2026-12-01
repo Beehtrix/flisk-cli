@@ -19,7 +19,10 @@ export interface NamedResourceProblem {
  * checked before the "project has no frontend" case, so a typo or a backend name is never answered
  * as if no name had been given.
  */
-export declare function explainUnopenableName(name: string, targets: FrontendTarget[], resources: DiscoveredResource[]): NamedResourceProblem | undefined;
+export declare function explainUnopenableName(name: string, { targets, resources }: {
+    targets: FrontendTarget[];
+    resources: DiscoveredResource[];
+}): NamedResourceProblem | undefined;
 /** True when the URL answers. A booting frontend needs a moment, so this is asked more than once. */
 export declare function isFrontendReady(url: string, timeoutMs?: number): Promise<boolean>;
 /**

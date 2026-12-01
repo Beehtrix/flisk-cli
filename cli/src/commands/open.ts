@@ -86,8 +86,7 @@ function withArticle(word: string): string {
  */
 export function explainUnopenableName(
   name: string,
-  targets: FrontendTarget[],
-  resources: DiscoveredResource[],
+  { targets, resources }: { targets: FrontendTarget[]; resources: DiscoveredResource[] },
 ): NamedResourceProblem | undefined {
   if (targets.some((target) => target.name === name)) return undefined;
   const existing = resources.find((resource) => resource.name === name);
@@ -128,6 +127,22 @@ export function explainUnopenableName(
       "Run `flisk resources` to list all resources",
     ],
   };
+}
+
+/**
+ * The reason a named resource cannot be opened, or undefined when no name was given or it is one
+ * of the frontends. Resources are read again only in the failing case, so a valid name costs nothing.
+ */
+function findNamedResourceProblem(
+  projectRoot: string,
+  name: string | undefined,
+  targets: FrontendTarget[],
+): NamedResourceProblem | undefined {
+  if (name === undefined || selectFrontends(targets, name).length > 0) return undefined;
+  return explainUnopenableName(name, {
+    targets,
+    resources: discoverResourcesWithProblems(projectRoot).resources,
+  });
 }
 
 /** True when the URL answers. A booting frontend needs a moment, so this is asked more than once. */
@@ -192,16 +207,10 @@ export async function openFirstFrontend(
   }
 
   const targets = await listFrontendTargets(projectRoot);
-  if (options.resource !== undefined && selectFrontends(targets, options.resource).length === 0) {
-    const problem = explainUnopenableName(
-      options.resource,
-      targets,
-      discoverResourcesWithProblems(projectRoot).resources,
-    );
-    if (problem) {
-      new FliskError(problem.message, problem.suggestions).display();
-      return null;
-    }
+  const namedProblem = findNamedResourceProblem(projectRoot, options.resource, targets);
+  if (namedProblem) {
+    new FliskError(namedProblem.message, namedProblem.suggestions).display();
+    return null;
   }
   if (targets.length === 0) {
     report(chalk.yellow("This project has no frontend service to open."));
@@ -324,15 +333,13 @@ export const openCommand = new Command("open")
           );
         }
         const targets = await listFrontendTargets(projectRoot);
-        if (resource !== undefined && selectFrontends(targets, resource).length === 0) {
-          const problem = explainUnopenableName(
-            resource,
-            targets,
-            discoverResourcesWithProblems(projectRoot).resources,
+        const namedProblem = findNamedResourceProblem(projectRoot, resource, targets);
+        if (namedProblem) {
+          throw new JsonCommandError(
+            "UNKNOWN_FRONTEND",
+            namedProblem.message,
+            namedProblem.suggestions,
           );
-          if (problem) {
-            throw new JsonCommandError("UNKNOWN_FRONTEND", problem.message, problem.suggestions);
-          }
         }
         if (targets.length === 0) {
           throw new JsonCommandError(

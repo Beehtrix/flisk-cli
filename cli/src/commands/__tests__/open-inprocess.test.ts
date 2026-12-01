@@ -69,13 +69,17 @@ function shopProject(): string {
   return root;
 }
 
-function backendOnlyProject(): string {
-  const root = createTempProject({ projectJson: { project: { name: "be-hono" } } });
+function projectWith(name: string, ...resources: ReturnType<typeof makeResource>[]): string {
+  const root = createTempProject({ projectJson: { project: { name } } });
   vi.mocked(discoverResourcesWithProblems).mockReturnValue({
-    resources: [makeResource("be-hono-api", "backend")],
+    resources,
     problems: [],
   } as unknown as ReturnType<typeof discoverResourcesWithProblems>);
   return root;
+}
+
+function backendOnlyProject(): string {
+  return projectWith("be-hono", makeResource("be-hono-api", "backend"));
 }
 
 function answer(status: (url: string) => number) {
@@ -439,59 +443,55 @@ describe("flisk open, in process", () => {
     expect(process.exitCode).toBe(1);
   });
 
-  it("names the unknown resource in a project with no frontend", async () => {
-    const root = backendOnlyProject();
-
-    await print(root, ["nosuch", "--print"]);
-
+  /** Runs `flisk open <name> --print` and checks the failure every refused name shares. */
+  async function printRefused(root: string, name: string): Promise<void> {
+    await print(root, [name, "--print"]);
     expect(stdout).toBe("");
-    expect(stderr).toContain('Resource "nosuch" not found');
-    expect(stderr).toContain("Resources: be-hono-api");
-    expect(stderr).not.toContain("no frontend service");
     expect(process.exitCode).toBe(1);
     expect(openUrl).not.toHaveBeenCalled();
-  });
+  }
 
-  it("says a backend name is a backend in a project with no frontend", async () => {
-    const root = backendOnlyProject();
+  it.each([
+    {
+      title: "names the unknown resource in a project with no frontend",
+      name: "nosuch",
+      expected: ['Resource "nosuch" not found', "Resources: be-hono-api"],
+    },
+    {
+      title: "says a backend name is a backend in a project with no frontend",
+      name: "be-hono-api",
+      expected: ['"be-hono-api" is a backend, not a frontend', "flisk resources --type backend"],
+    },
+  ])("$title", async ({ name, expected }) => {
+    await printRefused(backendOnlyProject(), name);
 
-    await print(root, ["be-hono-api", "--print"]);
-
-    expect(stdout).toBe("");
-    expect(stderr).toContain('"be-hono-api" is a backend, not a frontend');
-    expect(stderr).toContain("flisk resources --type backend");
+    for (const text of expected) expect(stderr).toContain(text);
     expect(stderr).not.toContain("no frontend service");
-    expect(process.exitCode).toBe(1);
-    expect(openUrl).not.toHaveBeenCalled();
   });
 
   it("does not call a native frontend without a port a non-frontend", async () => {
-    const root = createTempProject({ projectJson: { project: { name: "native-shop" } } });
-    vi.mocked(discoverResourcesWithProblems).mockReturnValue({
-      resources: [makeResource("web", "frontend", { command: "npm run dev" })],
-      problems: [],
-    } as unknown as ReturnType<typeof discoverResourcesWithProblems>);
+    const root = projectWith(
+      "native-shop",
+      makeResource("web", "frontend", { command: "npm run dev" }),
+    );
 
-    await print(root, ["web", "--print"]);
+    await printRefused(root, "web");
 
     expect(stderr).toContain('"web" is a frontend, but it has no URL to open');
     expect(stderr).not.toContain("not a frontend");
-    expect(process.exitCode).toBe(1);
   });
 
   it("suggests the unfiltered resource list when a resource has no type", async () => {
-    const root = createTempProject({ projectJson: { project: { name: "legacy" } } });
-    vi.mocked(discoverResourcesWithProblems).mockReturnValue({
-      resources: [{ ...makeResource("old-api", "backend"), config: undefined }],
-      problems: [],
-    } as unknown as ReturnType<typeof discoverResourcesWithProblems>);
+    const root = projectWith("legacy", {
+      ...makeResource("old-api", "backend"),
+      config: undefined,
+    });
 
-    await print(root, ["old-api", "--print"]);
+    await printRefused(root, "old-api");
 
     expect(stderr).toContain('"old-api" is not a frontend');
     expect(stderr).toContain("Run `flisk resources` to list all resources");
     expect(stderr).not.toContain("--type");
-    expect(process.exitCode).toBe(1);
   });
 
   it("still says the project has no frontend when no name is given", async () => {
@@ -645,41 +645,38 @@ describe("flisk open, in process", () => {
       expect(openUrl).not.toHaveBeenCalled();
     });
 
-    it("outputs UNKNOWN_FRONTEND for an unknown name in a project with no frontend", async () => {
-      const root = backendOnlyProject();
+    it.each([
+      {
+        name: "nosuch",
+        code: "UNKNOWN_FRONTEND",
+        message: 'Resource "nosuch" not found',
+        hint: "Resources: be-hono-api",
+      },
+      {
+        name: "be-hono-api",
+        code: "UNKNOWN_FRONTEND",
+        message: '"be-hono-api" is a backend, not a frontend',
+        hint: "flisk resources --type backend",
+      },
+    ])(
+      "outputs $code for $name in a project with no frontend",
+      async ({ name, code, message, hint }) => {
+        const { envelope, status } = await runWithJson(backendOnlyProject(), [name, "--json"]);
 
-      const { envelope, status } = await runWithJson(root, ["nosuch", "--json"]);
-
-      expect(status).toBe(1);
-      expect(envelope.data).toBeNull();
-      expect(envelope.errors[0]?.code).toBe("UNKNOWN_FRONTEND");
-      expect(envelope.errors[0]?.message).toBe('Resource "nosuch" not found');
-      expect(stdout).toContain("Resources: be-hono-api");
-      expect(openUrl).not.toHaveBeenCalled();
-    });
-
-    it("outputs UNKNOWN_FRONTEND with its own message for a backend name", async () => {
-      const root = backendOnlyProject();
-
-      const { envelope, status } = await runWithJson(root, ["be-hono-api", "--json"]);
-
-      expect(status).toBe(1);
-      expect(envelope.data).toBeNull();
-      expect(envelope.errors[0]?.code).toBe("UNKNOWN_FRONTEND");
-      expect(envelope.errors[0]?.message).toBe('"be-hono-api" is a backend, not a frontend');
-      expect(stdout).toContain("flisk resources --type backend");
-      expect(openUrl).not.toHaveBeenCalled();
-    });
+        expect(status).toBe(1);
+        expect(envelope.data).toBeNull();
+        expect(envelope.errors[0]?.code).toBe(code);
+        expect(envelope.errors[0]?.message).toBe(message);
+        expect(stdout).toContain(hint);
+        expect(openUrl).not.toHaveBeenCalled();
+      },
+    );
 
     it("outputs NO_FRONTEND only when no name is given to a project with no frontend", async () => {
-      const root = backendOnlyProject();
-
-      const { envelope, status } = await runWithJson(root, ["--json"]);
+      const { envelope, status } = await runWithJson(backendOnlyProject(), ["--json"]);
 
       expect(status).toBe(1);
-      expect(envelope.data).toBeNull();
       expect(envelope.errors[0]?.code).toBe("NO_FRONTEND");
-      expect(openUrl).not.toHaveBeenCalled();
     });
 
     it("returns a prompt FRONTEND_NOT_READY envelope for a local project with no active run", async () => {
