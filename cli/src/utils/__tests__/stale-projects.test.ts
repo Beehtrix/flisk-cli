@@ -11,11 +11,17 @@ import {
   extractProjectRootFromWorkingDir,
   findStaleProjects,
   isPathStale,
+  parseContainerWritableSizeToBytes,
+  parseDfReportedSizeToBytes,
   parseSizeToBytes,
   parseSystemDfVerboseSizes,
   pruneStaleProjects,
   SYSTEM_DF_VERBOSE_JSON_ARGS,
 } from "../stale-projects.js";
+
+/** SI megabyte used by Docker's human size strings (MB, not MiB). */
+const MB = 1000 ** 2;
+const GB = 1000 ** 3;
 
 function listingKind(args: string[]): string {
   if (args[0] === "ps" && !args.some((arg) => arg.startsWith("ancestor="))) return "containers";
@@ -39,18 +45,39 @@ function systemDfJson(options: {
 }
 
 describe("parseSizeToBytes", () => {
-  it("parses plain byte and unit sizes", () => {
+  it("parses plain byte and unit sizes with SI MB/GB", () => {
     expect(parseSizeToBytes("500B")).toBe(500);
-    expect(parseSizeToBytes("10KB")).toBe(10 * 1024);
-    expect(parseSizeToBytes("15.5MB")).toBe(15.5 * 1024 * 1024);
-    expect(parseSizeToBytes("2GB")).toBe(2 * 1024 * 1024 * 1024);
+    expect(parseSizeToBytes("10KB")).toBe(10 * 1000);
+    expect(parseSizeToBytes("15.5MB")).toBe(15.5 * MB);
+    expect(parseSizeToBytes("2GB")).toBe(2 * GB);
     expect(parseSizeToBytes("0B")).toBe(0);
     expect(parseSizeToBytes("")).toBe(0);
   });
 
   it("prefers virtual container sizes when present", () => {
-    expect(parseSizeToBytes("12MB (virtual 1.5GB)")).toBe(1.5 * 1024 * 1024 * 1024);
-    expect(parseSizeToBytes("0B (virtual 500MB)")).toBe(500 * 1024 * 1024);
+    expect(parseSizeToBytes("12MB (virtual 1.5GB)")).toBe(1.5 * GB);
+    expect(parseSizeToBytes("0B (virtual 500MB)")).toBe(500 * MB);
+  });
+
+  it("exposes writable container size without the virtual image layers", () => {
+    expect(parseContainerWritableSizeToBytes("12MB (virtual 1.5GB)")).toBe(12 * MB);
+    expect(parseContainerWritableSizeToBytes("0B (virtual 500MB)")).toBe(0);
+    expect(parseContainerWritableSizeToBytes("5MB")).toBe(5 * MB);
+  });
+});
+
+describe("parseDfReportedSizeToBytes", () => {
+  it("returns null for unavailable Docker size strings", () => {
+    expect(parseDfReportedSizeToBytes("N/A")).toBeNull();
+    expect(parseDfReportedSizeToBytes("n/a")).toBeNull();
+    expect(parseDfReportedSizeToBytes("-")).toBeNull();
+    expect(parseDfReportedSizeToBytes("")).toBeNull();
+    expect(parseDfReportedSizeToBytes("  ")).toBeNull();
+  });
+
+  it("parses measured sizes with SI units", () => {
+    expect(parseDfReportedSizeToBytes("1GB")).toBe(GB);
+    expect(parseDfReportedSizeToBytes("0B")).toBe(0);
   });
 });
 
@@ -68,10 +95,21 @@ describe("parseSystemDfVerboseSizes", () => {
         ],
       }),
     );
-    expect(parsed.volumeBytes.get("proj_data")).toBe(1.5 * 1024 * 1024 * 1024);
+    expect(parsed.volumeBytes.get("proj_data")).toBe(1.5 * GB);
     expect(parsed.volumeBytes.get("empty_vol")).toBe(0);
-    expect(parsed.imageBytes.get("proj-l1:latest")).toBe(200 * 1024 * 1024);
-    expect(parsed.imageBytes.get("proj_main_api:dev")).toBe(350 * 1024 * 1024);
+    expect(parsed.imageBytes.get("proj-l1:latest")).toBe(200 * MB);
+    expect(parsed.imageBytes.get("proj_main_api:dev")).toBe(350 * MB);
+  });
+
+  it("stores null for N/A volume and image sizes instead of zero", () => {
+    const parsed = parseSystemDfVerboseSizes(
+      systemDfJson({
+        volumes: [{ Name: "mystery_vol", Size: "N/A" }],
+        images: [{ Repository: "proj-l1", Tag: "latest", Size: "N/A" }],
+      }),
+    );
+    expect(parsed.volumeBytes.get("mystery_vol")).toBeNull();
+    expect(parsed.imageBytes.get("proj-l1:latest")).toBeNull();
   });
 
   it("returns empty maps for blank or invalid JSON", () => {
@@ -140,6 +178,11 @@ describe("findStaleProjects", () => {
           "live-proj_default\tlive-proj\t/live/project/.flisk/.flisk-out\t\t",
         ].join("\n");
       }
+      if (JSON.stringify(args) === JSON.stringify([...SYSTEM_DF_VERBOSE_JSON_ARGS])) {
+        return systemDfJson({
+          volumes: [{ Name: "stale-proj_data", Size: "25MB" }],
+        });
+      }
       return "";
     };
 
@@ -161,7 +204,8 @@ describe("findStaleProjects", () => {
     expect(proj.containerCount).toBe(2);
     expect(proj.volumeCount).toBe(1);
     expect(proj.networkCount).toBe(1);
-    expect(proj.estimatedSizeBytes).toBe(150 * 1024 * 1024);
+    // No images listed for unrecorded projects → virtual container sizes + volume.
+    expect(proj.estimatedSizeBytes).toBe(100 * MB + 50 * MB + 25 * MB);
     expect(proj.recorded).toBe(false);
     expect(proj.cleanupCommand).toBe(`docker compose -p ${proj.name} down`);
   });
@@ -405,7 +449,7 @@ describe("findStaleProjects with the projects flisk up recorded", () => {
     expect(stale?.recordedPath).toBe("/tmp/hpc52513");
     expect(stale?.recorded).toBe(true);
     expect(stale?.cleanupCommand).toBe("flisk projects --stale --prune");
-    expect(stale?.estimatedSizeBytes).toBe((512 + 180 + 420) * 1024 * 1024);
+    expect(stale?.estimatedSizeBytes).toBe((512 + 180 + 420) * MB);
     expect(stale?.estimatedSize).not.toBe("0 B");
     expect(report.totalVolumes).toBe(1);
     expect(report.totalImages).toBe(2);
@@ -424,6 +468,64 @@ describe("findStaleProjects with the projects flisk up recorded", () => {
     expect(stale?.imageCount).toBe(2);
     expect(stale?.estimatedSizeBytes).toBeGreaterThan(0);
     expect(report.totalSize).not.toBe("0 B");
+  });
+
+  it("reports unknown when a volume size is N/A instead of treating it as 0 B (#199)", async () => {
+    const naDf = (_command: string, args: string[]): string => {
+      if (JSON.stringify(args) === JSON.stringify([...SYSTEM_DF_VERBOSE_JSON_ARGS])) {
+        return systemDfJson({
+          volumes: [
+            {
+              Name: "hpc52513-database-management_hpc52513_postgres_data",
+              Size: "N/A",
+            },
+          ],
+          images: [
+            { Repository: "hpc52513-l1", Tag: "latest", Size: "180MB" },
+            { Repository: "hpc52513_main_api", Tag: "dev", Size: "420MB" },
+          ],
+        });
+      }
+      return runner(_command, args);
+    };
+    const report = await findStaleProjects({
+      commandRunner: naDf,
+      pathChecker: () => false,
+      records,
+      holds,
+    });
+    const [stale] = report.staleProjects;
+    expect(stale?.estimatedSizeBytes).toBeNull();
+    expect(stale?.estimatedSize).toBe("unknown");
+    expect(report.totalSizeBytes).toBeNull();
+  });
+
+  it("uses writable container size when images are counted separately (no double-count)", async () => {
+    const name = "imgproj";
+    const doubleCountRunner = (_command: string, args: string[]): string => {
+      if (args[0] === "ps" && !args.some((arg) => arg.startsWith("ancestor="))) {
+        return `c1\t${name}-main-autogenerated-api-1\t0B (virtual 500MB)\t${name}-main-autogenerated\t/gone/${name}/.flisk/.flisk-out\t\t\texited`;
+      }
+      if (args[0] === "volume") return "";
+      if (args[0] === "network") return "";
+      if (args[0] === "images") return `${name}_main_api:dev`;
+      if (JSON.stringify(args) === JSON.stringify([...SYSTEM_DF_VERBOSE_JSON_ARGS])) {
+        return systemDfJson({
+          images: [{ Repository: `${name}_main_api`, Tag: "dev", Size: "500MB" }],
+        });
+      }
+      return "";
+    };
+    const report = await findStaleProjects({
+      commandRunner: doubleCountRunner,
+      pathChecker: () => false,
+      records: [{ name, roots: [`/gone/${name}`], stacks: ["main"], updatedAt: "" }],
+      holds: () => false,
+    });
+    const [stale] = report.staleProjects;
+    // Writable 0B + image 500MB — not virtual 500MB + image 500MB.
+    expect(stale?.estimatedSizeBytes).toBe(500 * MB);
+    expect(stale?.estimatedSizeBytes).not.toBe(1000 * MB);
   });
 
   it("reports unknown sizes when docker system df -v fails for projects with volumes/images (#199)", async () => {
@@ -633,11 +735,11 @@ describe("findStaleProjects with the projects flisk up recorded", () => {
         imageCount: 0,
         running: false,
         cleanupCommand: "flisk projects --stale --prune",
-        estimatedSizeBytes: sizeMb * 1024 * 1024,
+        estimatedSizeBytes: sizeMb * MB,
       });
     }
-    // 8×5MB containers + 200+300MB volumes + 180+90+400+120+80MB images
-    const projDBytes = 8 * 5 * 1024 * 1024 + (200 + 300 + 180 + 90 + 400 + 120 + 80) * 1024 * 1024;
+    // 8×5MB writable containers + 200+300MB volumes + 180+90+400+120+80MB images
+    const projDBytes = 8 * 5 * MB + (200 + 300 + 180 + 90 + 400 + 120 + 80) * MB;
     expect(byName.get("proj-d")).toMatchObject({
       containerCount: 8,
       volumeCount: 2,
@@ -647,9 +749,7 @@ describe("findStaleProjects with the projects flisk up recorded", () => {
       cleanupCommand: "",
       estimatedSizeBytes: projDBytes,
     });
-    expect(report.totalSizeBytes).toBe(
-      100 * 1024 * 1024 + 125 * 1024 * 1024 + 25 * 1024 * 1024 + projDBytes,
-    );
+    expect(report.totalSizeBytes).toBe(100 * MB + 125 * MB + 25 * MB + projDBytes);
     expect(report.totalSize).not.toBe("0 B");
   });
 });

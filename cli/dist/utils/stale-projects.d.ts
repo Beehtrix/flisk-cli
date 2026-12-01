@@ -42,15 +42,30 @@ export interface StaleProjectsReport {
 }
 /** `docker system df -v --format '{{json .}}'`: per-volume and per-image sizes for the stale report (#199). */
 export declare const SYSTEM_DF_VERBOSE_JSON_ARGS: readonly string[];
+/**
+ * Parses Docker human sizes with SI units for MB/GB (via {@link parseDockerHumanSize}).
+ * Prefers the container virtual size when present (writable + image layers).
+ */
 export declare function parseSizeToBytes(sizeStr: string): number;
+/**
+ * Writable container layer only (the size before `(virtual …)`).
+ * Use when image sizes are already counted separately so layers are not double-counted.
+ */
+export declare function parseContainerWritableSizeToBytes(sizeStr: string): number;
+/**
+ * Parses a `docker system df -v` volume/image Size field.
+ * Returns `null` when Docker reports the size as unavailable (`N/A`, `-`, or blank).
+ */
+export declare function parseDfReportedSizeToBytes(sizeStr: string): number | null;
 export declare function formatEstimatedSize(bytes: number | null): string;
 /**
  * Parses `docker system df -v --format '{{json .}}'` into per-volume and per-image byte maps.
  * Image keys match `repository:tag` as listed by `docker images --format '{{.Repository}}:{{.Tag}}'`.
+ * Map values are `null` when Docker reported an unavailable size for that row.
  */
 export declare function parseSystemDfVerboseSizes(output: string): {
-    volumeBytes: Map<string, number>;
-    imageBytes: Map<string, number>;
+    volumeBytes: Map<string, number | null>;
+    imageBytes: Map<string, number | null>;
 };
 export declare function extractProjectRootFromWorkingDir(workingDir: string): string;
 export declare function isPathStale(path: string, pathChecker?: (p: string) => boolean): boolean;
