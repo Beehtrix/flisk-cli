@@ -20,7 +20,12 @@ export interface StaleProject {
     volumeCount: number;
     networkCount: number;
     imageCount: number;
-    estimatedSizeBytes: number;
+    /**
+     * Sum of this project's container, volume and image sizes in bytes, or `null` when the project
+     * owns volumes/images but Docker could not report their sizes (#199).
+     */
+    estimatedSizeBytes: number | null;
+    /** `formatBytes(estimatedSizeBytes)`, or `"unknown"` when `estimatedSizeBytes` is `null`. */
     estimatedSize: string;
     cleanupCommand: string;
 }
@@ -31,10 +36,22 @@ export interface StaleProjectsReport {
     totalNetworks: number;
     totalImages: number;
     totalProjects: number;
-    totalSizeBytes: number;
+    /** Sum of entry sizes, or `null` when any entry's size is unknown (#199). */
+    totalSizeBytes: number | null;
     totalSize: string;
 }
+/** `docker system df -v --format '{{json .}}'`: per-volume and per-image sizes for the stale report (#199). */
+export declare const SYSTEM_DF_VERBOSE_JSON_ARGS: readonly string[];
 export declare function parseSizeToBytes(sizeStr: string): number;
+export declare function formatEstimatedSize(bytes: number | null): string;
+/**
+ * Parses `docker system df -v --format '{{json .}}'` into per-volume and per-image byte maps.
+ * Image keys match `repository:tag` as listed by `docker images --format '{{.Repository}}:{{.Tag}}'`.
+ */
+export declare function parseSystemDfVerboseSizes(output: string): {
+    volumeBytes: Map<string, number>;
+    imageBytes: Map<string, number>;
+};
 export declare function extractProjectRootFromWorkingDir(workingDir: string): string;
 export declare function isPathStale(path: string, pathChecker?: (p: string) => boolean): boolean;
 export declare function findStaleProjects(options?: {

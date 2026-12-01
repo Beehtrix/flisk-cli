@@ -12,7 +12,9 @@ import {
   findStaleProjects,
   isPathStale,
   parseSizeToBytes,
+  parseSystemDfVerboseSizes,
   pruneStaleProjects,
+  SYSTEM_DF_VERBOSE_JSON_ARGS,
 } from "../stale-projects.js";
 
 function listingKind(args: string[]): string {
@@ -20,7 +22,20 @@ function listingKind(args: string[]): string {
   if (args[0] === "volume") return "volumes";
   if (args[0] === "network") return "networks";
   if (args[0] === "images") return "images";
+  if (args[0] === "system" && args[1] === "df") return "system-df";
   return "other";
+}
+
+function systemDfJson(options: {
+  volumes?: Array<{ Name: string; Size: string }>;
+  images?: Array<{ Repository: string; Tag: string; Size: string }>;
+}): string {
+  return JSON.stringify({
+    Images: options.images ?? [],
+    Containers: [],
+    Volumes: options.volumes ?? [],
+    BuildCache: [],
+  });
 }
 
 describe("parseSizeToBytes", () => {
@@ -36,6 +51,32 @@ describe("parseSizeToBytes", () => {
   it("prefers virtual container sizes when present", () => {
     expect(parseSizeToBytes("12MB (virtual 1.5GB)")).toBe(1.5 * 1024 * 1024 * 1024);
     expect(parseSizeToBytes("0B (virtual 500MB)")).toBe(500 * 1024 * 1024);
+  });
+});
+
+describe("parseSystemDfVerboseSizes", () => {
+  it("maps volume and image sizes from docker system df -v JSON", () => {
+    const parsed = parseSystemDfVerboseSizes(
+      systemDfJson({
+        volumes: [
+          { Name: "proj_data", Size: "1.5GB" },
+          { Name: "empty_vol", Size: "0B" },
+        ],
+        images: [
+          { Repository: "proj-l1", Tag: "latest", Size: "200MB" },
+          { Repository: "proj_main_api", Tag: "dev", Size: "350MB" },
+        ],
+      }),
+    );
+    expect(parsed.volumeBytes.get("proj_data")).toBe(1.5 * 1024 * 1024 * 1024);
+    expect(parsed.volumeBytes.get("empty_vol")).toBe(0);
+    expect(parsed.imageBytes.get("proj-l1:latest")).toBe(200 * 1024 * 1024);
+    expect(parsed.imageBytes.get("proj_main_api:dev")).toBe(350 * 1024 * 1024);
+  });
+
+  it("returns empty maps for blank or invalid JSON", () => {
+    expect(parseSystemDfVerboseSizes("").volumeBytes.size).toBe(0);
+    expect(parseSystemDfVerboseSizes("not-json").imageBytes.size).toBe(0);
   });
 });
 
@@ -193,7 +234,7 @@ describe("findStaleProjects", () => {
       acc[kind] = (acc[kind] ?? 0) + 1;
       return acc;
     }, {});
-    expect(counts).toEqual({ containers: 1, volumes: 1, networks: 1, images: 1 });
+    expect(counts).toEqual({ containers: 1, volumes: 1, networks: 1, images: 1, "system-df": 1 });
   });
 
   it("starts the four independent listings together", async () => {
@@ -234,6 +275,22 @@ describe("findStaleProjects with the projects flisk up recorded", () => {
         : "hpc52513_backend\t\t\t\t\nshop_backend\t\t\t\t";
     }
     if (args[0] === "images") return "hpc52513-l1:latest\nhpc52513_main_api:dev\nshop-l1:latest";
+    if (JSON.stringify(args) === JSON.stringify([...SYSTEM_DF_VERBOSE_JSON_ARGS])) {
+      return systemDfJson({
+        volumes: [
+          {
+            Name: "hpc52513-database-management_hpc52513_postgres_data",
+            Size: "512MB",
+          },
+          { Name: "shop-database-management_shop_postgres_data", Size: "256MB" },
+        ],
+        images: [
+          { Repository: "hpc52513-l1", Tag: "latest", Size: "180MB" },
+          { Repository: "hpc52513_main_api", Tag: "dev", Size: "420MB" },
+          { Repository: "shop-l1", Tag: "latest", Size: "90MB" },
+        ],
+      });
+    }
     return "";
   };
   const records = [
@@ -348,8 +405,47 @@ describe("findStaleProjects with the projects flisk up recorded", () => {
     expect(stale?.recordedPath).toBe("/tmp/hpc52513");
     expect(stale?.recorded).toBe(true);
     expect(stale?.cleanupCommand).toBe("flisk projects --stale --prune");
+    expect(stale?.estimatedSizeBytes).toBe((512 + 180 + 420) * 1024 * 1024);
+    expect(stale?.estimatedSize).not.toBe("0 B");
     expect(report.totalVolumes).toBe(1);
     expect(report.totalImages).toBe(2);
+    expect(report.totalSizeBytes).toBe(stale?.estimatedSizeBytes ?? -1);
+  });
+
+  it("sums volume and image sizes from a stubbed docker system df -v listing (#199)", async () => {
+    const report = await findStaleProjects({
+      commandRunner: runner,
+      pathChecker: () => false,
+      records,
+      holds,
+    });
+    const [stale] = report.staleProjects;
+    expect(stale?.volumeCount).toBe(1);
+    expect(stale?.imageCount).toBe(2);
+    expect(stale?.estimatedSizeBytes).toBeGreaterThan(0);
+    expect(report.totalSize).not.toBe("0 B");
+  });
+
+  it("reports unknown sizes when docker system df -v fails for projects with volumes/images (#199)", async () => {
+    const failingDf = (_command: string, args: string[]): string => {
+      if (JSON.stringify(args) === JSON.stringify([...SYSTEM_DF_VERBOSE_JSON_ARGS])) {
+        throw new Error("df timed out");
+      }
+      return runner(_command, args);
+    };
+    const report = await findStaleProjects({
+      commandRunner: failingDf,
+      pathChecker: () => false,
+      records,
+      holds,
+    });
+    const [stale] = report.staleProjects;
+    expect(stale?.volumeCount).toBe(1);
+    expect(stale?.imageCount).toBe(2);
+    expect(stale?.estimatedSizeBytes).toBeNull();
+    expect(stale?.estimatedSize).toBe("unknown");
+    expect(report.totalSizeBytes).toBeNull();
+    expect(report.totalSize).toBe("unknown");
   });
 
   it("keeps a foreign Compose project out of a recorded project of the same name", async () => {
@@ -492,6 +588,28 @@ describe("findStaleProjects with the projects flisk up recorded", () => {
     };
     const fourRunner = (_command: string, args: string[]): string => {
       if (args.some((arg) => arg.startsWith("ancestor="))) return "";
+      if (JSON.stringify(args) === JSON.stringify([...SYSTEM_DF_VERBOSE_JSON_ARGS])) {
+        return systemDfJson({
+          volumes: [
+            ["proj-a", "a_db", "100MB"],
+            ["proj-b", "b_db1", "50MB"],
+            ["proj-b", "b_db2", "75MB"],
+            ["proj-c", "c_db", "25MB"],
+            ["proj-d", "d_db1", "200MB"],
+            ["proj-d", "d_db2", "300MB"],
+          ].map(([proj, vol, size]) => ({
+            Name: `${proj}-database-management_${vol}`,
+            Size: size,
+          })),
+          images: [
+            { Repository: "proj-d-l1", Tag: "latest", Size: "180MB" },
+            { Repository: "proj-d-l2", Tag: "latest", Size: "90MB" },
+            { Repository: "proj_d_main_api", Tag: "dev", Size: "400MB" },
+            { Repository: "proj_d_main_web", Tag: "dev", Size: "120MB" },
+            { Repository: "proj_d_main_worker", Tag: "dev", Size: "80MB" },
+          ],
+        });
+      }
       return outputs[args[0] ?? ""] ?? "";
     };
 
@@ -503,10 +621,10 @@ describe("findStaleProjects with the projects flisk up recorded", () => {
     });
 
     const byName = new Map(report.staleProjects.map((proj) => [proj.name, proj]));
-    for (const [name, volumeCount] of [
-      ["proj-a", 1],
-      ["proj-b", 2],
-      ["proj-c", 1],
+    for (const [name, volumeCount, sizeMb] of [
+      ["proj-a", 1, 100],
+      ["proj-b", 2, 125],
+      ["proj-c", 1, 25],
     ] as const) {
       expect(byName.get(name)).toMatchObject({
         containerCount: 0,
@@ -515,8 +633,11 @@ describe("findStaleProjects with the projects flisk up recorded", () => {
         imageCount: 0,
         running: false,
         cleanupCommand: "flisk projects --stale --prune",
+        estimatedSizeBytes: sizeMb * 1024 * 1024,
       });
     }
+    // 8×5MB containers + 200+300MB volumes + 180+90+400+120+80MB images
+    const projDBytes = 8 * 5 * 1024 * 1024 + (200 + 300 + 180 + 90 + 400 + 120 + 80) * 1024 * 1024;
     expect(byName.get("proj-d")).toMatchObject({
       containerCount: 8,
       volumeCount: 2,
@@ -524,7 +645,12 @@ describe("findStaleProjects with the projects flisk up recorded", () => {
       imageCount: 5,
       running: true,
       cleanupCommand: "",
+      estimatedSizeBytes: projDBytes,
     });
+    expect(report.totalSizeBytes).toBe(
+      100 * 1024 * 1024 + 125 * 1024 * 1024 + 25 * 1024 * 1024 + projDBytes,
+    );
+    expect(report.totalSize).not.toBe("0 B");
   });
 });
 

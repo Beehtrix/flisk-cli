@@ -4,6 +4,7 @@ Notable changes to the `flisk` CLI. Versions match [npm](https://www.npmjs.com/p
 
 ## Unreleased
 
+- `flisk projects --stale` / `flisk info --stale` now sums each entry's volume and image sizes from `docker system df -v` (plus container sizes from `docker ps`) into `estimatedSizeBytes`, so leftover disks no longer report `0 B`. When Docker cannot report those sizes, the entry and total use `null` / `unknown` instead of claiming zero (#199).
 - `flisk distribute status --init` now selects channels based on each resource's type (for example, `frontend` gets `toolradar`, `product-hunt`, and `awesome-lists` instead of all 17 channels including MCP directories), and `flisk distribute kit` skips writing `.claude-plugin/plugin.json` with a warning when a resource exposes no MCP server, skill, or tool (#161).
 - `flisk projects --json` (and `flisk info --json`) now prints the machine envelope as one compact single line on stdout, matching the other `--json` commands (#145).
 - `flisk eject --dry-run` no longer says it wrote `EJECTED.md`: the heading is `Would write:`, and `--json` reports `created: false` with the planned file in a new `wouldCreate` list. In a local-process project, `--json` now lists the `service.json` files under `userFiles` and leaves `generatedFiles` empty, matching the text. Fixes #160.
