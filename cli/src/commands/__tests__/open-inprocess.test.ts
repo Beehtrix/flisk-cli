@@ -69,6 +69,15 @@ function shopProject(): string {
   return root;
 }
 
+function backendOnlyProject(): string {
+  const root = createTempProject({ projectJson: { project: { name: "be-hono" } } });
+  vi.mocked(discoverResourcesWithProblems).mockReturnValue({
+    resources: [makeResource("be-hono-api", "backend")],
+    problems: [],
+  } as unknown as ReturnType<typeof discoverResourcesWithProblems>);
+  return root;
+}
+
 function answer(status: (url: string) => number) {
   vi.stubGlobal(
     "fetch",
@@ -405,15 +414,52 @@ describe("flisk open, in process", () => {
     expect(openUrl).not.toHaveBeenCalled();
   });
 
-  it("fails and lists the frontends when the name is a backend", async () => {
+  it("says the name is a backend, not a frontend, and lists the frontends", async () => {
     const root = shopProject();
     answer(() => 200);
 
     await print(root, ["orders-api", "--print"]);
 
     expect(stdout).toBe("");
-    expect(stderr).toContain('Resource "orders-api" not found');
+    expect(stderr).toContain('"orders-api" is a backend, not a frontend');
+    expect(stderr).toContain("flisk resources --type backend");
     expect(stderr).toContain("Frontends: admin, storefront");
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("names the unknown resource in a project with no frontend", async () => {
+    const root = backendOnlyProject();
+
+    await print(root, ["nosuch", "--print"]);
+
+    expect(stdout).toBe("");
+    expect(stderr).toContain('Resource "nosuch" not found');
+    expect(stderr).toContain("Resources: be-hono-api");
+    expect(stderr).not.toContain("no frontend service");
+    expect(process.exitCode).toBe(1);
+    expect(openUrl).not.toHaveBeenCalled();
+  });
+
+  it("says a backend name is a backend in a project with no frontend", async () => {
+    const root = backendOnlyProject();
+
+    await print(root, ["be-hono-api", "--print"]);
+
+    expect(stdout).toBe("");
+    expect(stderr).toContain('"be-hono-api" is a backend, not a frontend');
+    expect(stderr).toContain("flisk resources --type backend");
+    expect(stderr).not.toContain("no frontend service");
+    expect(process.exitCode).toBe(1);
+    expect(openUrl).not.toHaveBeenCalled();
+  });
+
+  it("still says the project has no frontend when no name is given", async () => {
+    const root = backendOnlyProject();
+
+    await print(root, ["--print"]);
+
+    expect(stdout).toBe("");
+    expect(stderr).toContain("no frontend service");
     expect(process.exitCode).toBe(1);
   });
 
@@ -555,6 +601,43 @@ describe("flisk open, in process", () => {
       expect(envelope.data).toBeNull();
       expect(envelope.errors[0]?.code).toBe("UNKNOWN_FRONTEND");
       expect(stdout).toContain("Frontends: admin, storefront");
+      expect(openUrl).not.toHaveBeenCalled();
+    });
+
+    it("outputs UNKNOWN_FRONTEND for an unknown name in a project with no frontend", async () => {
+      const root = backendOnlyProject();
+
+      const { envelope, status } = await runWithJson(root, ["nosuch", "--json"]);
+
+      expect(status).toBe(1);
+      expect(envelope.data).toBeNull();
+      expect(envelope.errors[0]?.code).toBe("UNKNOWN_FRONTEND");
+      expect(envelope.errors[0]?.message).toBe('Resource "nosuch" not found');
+      expect(stdout).toContain("Resources: be-hono-api");
+      expect(openUrl).not.toHaveBeenCalled();
+    });
+
+    it("outputs UNKNOWN_FRONTEND with its own message for a backend name", async () => {
+      const root = backendOnlyProject();
+
+      const { envelope, status } = await runWithJson(root, ["be-hono-api", "--json"]);
+
+      expect(status).toBe(1);
+      expect(envelope.data).toBeNull();
+      expect(envelope.errors[0]?.code).toBe("UNKNOWN_FRONTEND");
+      expect(envelope.errors[0]?.message).toBe('"be-hono-api" is a backend, not a frontend');
+      expect(stdout).toContain("flisk resources --type backend");
+      expect(openUrl).not.toHaveBeenCalled();
+    });
+
+    it("outputs NO_FRONTEND only when no name is given to a project with no frontend", async () => {
+      const root = backendOnlyProject();
+
+      const { envelope, status } = await runWithJson(root, ["--json"]);
+
+      expect(status).toBe(1);
+      expect(envelope.data).toBeNull();
+      expect(envelope.errors[0]?.code).toBe("NO_FRONTEND");
       expect(openUrl).not.toHaveBeenCalled();
     });
 
