@@ -72,14 +72,25 @@ export function explainUnopenableName(name, targets, resources) {
         return undefined;
     const existing = resources.find((resource) => resource.name === name);
     if (existing) {
-        const appType = existing.config?.appType ?? "resource";
+        const appType = existing.config?.appType;
+        if (appType === "frontend") {
+            return {
+                message: `"${name}" is a frontend, but it has no URL to open`,
+                suggestions: ["A local-process frontend needs a port; set one in its service.json"],
+            };
+        }
+        const frontends = targets.length > 0 ? [`Frontends: ${targets.map((t) => t.name).join(", ")}`] : [];
+        if (appType === undefined) {
+            return {
+                message: `"${name}" is not a frontend`,
+                suggestions: [...frontends, "Run `flisk resources` to list all resources"],
+            };
+        }
         return {
             message: `"${name}" is ${withArticle(appType)}, not a frontend`,
             suggestions: [
                 `Run \`flisk resources --type ${appType}\` to list ${appType} resources`,
-                ...(targets.length > 0
-                    ? [`Frontends: ${targets.map((target) => target.name).join(", ")}`]
-                    : []),
+                ...frontends,
             ],
         };
     }

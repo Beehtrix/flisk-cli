@@ -453,6 +453,35 @@ describe("flisk open, in process", () => {
     expect(openUrl).not.toHaveBeenCalled();
   });
 
+  it("does not call a native frontend without a port a non-frontend", async () => {
+    const root = createTempProject({ projectJson: { project: { name: "native-shop" } } });
+    vi.mocked(discoverResourcesWithProblems).mockReturnValue({
+      resources: [makeResource("web", "frontend", { command: "npm run dev" })],
+      problems: [],
+    } as unknown as ReturnType<typeof discoverResourcesWithProblems>);
+
+    await print(root, ["web", "--print"]);
+
+    expect(stderr).toContain('"web" is a frontend, but it has no URL to open');
+    expect(stderr).not.toContain("not a frontend");
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("suggests the unfiltered resource list when a resource has no type", async () => {
+    const root = createTempProject({ projectJson: { project: { name: "legacy" } } });
+    vi.mocked(discoverResourcesWithProblems).mockReturnValue({
+      resources: [{ ...makeResource("old-api", "backend"), config: undefined }],
+      problems: [],
+    } as unknown as ReturnType<typeof discoverResourcesWithProblems>);
+
+    await print(root, ["old-api", "--print"]);
+
+    expect(stderr).toContain('"old-api" is not a frontend');
+    expect(stderr).toContain("Run `flisk resources` to list all resources");
+    expect(stderr).not.toContain("--type");
+    expect(process.exitCode).toBe(1);
+  });
+
   it("still says the project has no frontend when no name is given", async () => {
     const root = backendOnlyProject();
 
