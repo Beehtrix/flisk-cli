@@ -51,7 +51,7 @@ describe("doctor report contract", () => {
   it("never reports didPass:true for skipped checks in JSON output", () => {
     const report = createDoctorReport(
       [
-        { name: "LegacySkip", didPass: null, isSkipped: true, message: "not tested" },
+        { name: "LegacySkip", didPass: true, isSkipped: true, message: "not tested" },
         { name: "NullSkip", didPass: null, isSkipped: true, message: "not tested" },
       ],
       false,
