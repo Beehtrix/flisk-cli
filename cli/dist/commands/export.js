@@ -7,6 +7,7 @@
  */
 import { spawn } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
+import { stripVTControlCharacters } from "node:util";
 import { Command } from "commander";
 import { findPackageRunner, packageRunnerError, packageRunnerInvocation, safePackageSpec, } from "../utils/npx-invocation.js";
 /**
@@ -30,23 +31,10 @@ export function unavailableHint(pkg, exitCode, runner = "npx") {
 }
 /** Node-level network failures; an "Error:" line with one of these means the download itself failed. */
 const NETWORK_ERROR_PATTERN = /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|getaddrinfo|fetch failed|network/i;
-/** Strip CSI / SGR colour sequences that colour-aware tools may prefix onto an error line. */
-function stripAnsi(text) {
-    let out = "";
-    for (let i = 0; i < text.length; i++) {
-        if (text.charCodeAt(i) === 0x1b && text[i + 1] === "[") {
-            i += 2;
-            while (i < text.length && text[i] !== "m")
-                i++;
-            continue;
-        }
-        out += text[i];
-    }
-    return out;
-}
 /** True when the exporter printed its own error or suggestion (an input problem), not a network failure. */
 export function reportsInputError(stderr) {
-    return stripAnsi(stderr)
+    // stripVTControlCharacters removes SGR colours and other CSI (e.g. erase-line \u001b[2K), not only "…m".
+    return stripVTControlCharacters(stderr)
         .split(/\r?\n/)
         .some((line) => {
         const text = line.trimStart();

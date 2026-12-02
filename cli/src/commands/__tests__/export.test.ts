@@ -216,6 +216,11 @@ describe("flisk export", () => {
       showsNetworkHint: false,
     },
     {
+      name: "erase-line CSI before Error must not swallow the message (#179)",
+      chunks: ["\u001b[2KError: invalid input\n"],
+      showsNetworkHint: false,
+    },
+    {
       name: "suggestion-only stderr from the exporter (#179)",
       chunks: ["-> Pass --force to replace it\n"],
       showsNetworkHint: false,
