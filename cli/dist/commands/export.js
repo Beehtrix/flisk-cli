@@ -7,7 +7,9 @@
  */
 import { spawn } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
+import { stripVTControlCharacters } from "node:util";
 import { Command } from "commander";
+import pkg from "../../package.json" with { type: "json" };
 import { findPackageRunner, packageRunnerError, packageRunnerInvocation, safePackageSpec, } from "../utils/npx-invocation.js";
 /**
  * The generators live in their own repo (flisk-sh/flisk-export) so they can ship without a CLI release, and are run
@@ -30,11 +32,18 @@ export function unavailableHint(pkg, exitCode, runner = "npx") {
 }
 /** Node-level network failures; an "Error:" line with one of these means the download itself failed. */
 const NETWORK_ERROR_PATTERN = /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|getaddrinfo|fetch failed|network/i;
-/** True when the exporter printed its own error line (an input problem), not a network failure. */
+/** True when the exporter printed its own error or suggestion (an input problem), not a network failure. */
 export function reportsInputError(stderr) {
-    return stderr
+    // stripVTControlCharacters removes SGR colours and other CSI (e.g. erase-line \u001b[2K), not only "…m".
+    return stripVTControlCharacters(stderr)
         .split(/\r?\n/)
-        .some((line) => /^error:/i.test(line) && !NETWORK_ERROR_PATTERN.test(line));
+        .some((line) => {
+        const text = line.trimStart();
+        // flisk-export refusals print "Error: …" then one or more "-> …" suggestion lines.
+        if (/^->\s/.test(text))
+            return true;
+        return /^error:/i.test(text) && !NETWORK_ERROR_PATTERN.test(text);
+    });
 }
 /** Runs flisk-export with the caller's terminal and resolves to its exit code. */
 export function runExport(args, spawnFn = spawn, env = process.env) {
@@ -84,8 +93,12 @@ export const exportCommand = new Command("export")
     .description("Write render.yaml, wrangler.toml or a standalone docker-compose.yml from service.json; never deploys or calls a cloud API (runs flisk-export)")
     .argument("[args...]", "Passed to flisk-export: render [dir] [--resource <name>] [--out <dir>] [--force] | wrangler [dir] --resource <name> [--route <host>] [--out <dir>] [--allow-non-worker] [--force] | compose [dir] [--out <dir>] [--force] [--check]")
     .option("--dry-run", "Print the file and write nothing", false)
+    .option("-V, --version", "Print the flisk version")
     .allowUnknownOption()
-    .helpOption(false)
     .action(async (args, options) => {
+    if (options.version) {
+        console.log(pkg.version);
+        return;
+    }
     process.exitCode = await runExport(buildForwardedExportArgs(args, options));
 });
