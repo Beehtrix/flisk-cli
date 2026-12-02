@@ -324,7 +324,7 @@ export const TOOL_TABLE: readonly FliskToolSpec[] = [
   {
     name: "project_init",
     description:
-      "Create a Flisk project with `flisk project --yes --json`: in projectPath (an existing directory; default the server's directory) write .flisk/project.json and generate its files, or, with template, clone a starter project into a new directory there (then call project_init again with projectPath set to the clone to configure it). name sets project.name of a blank project (the folder's name otherwise). Inside an existing project it refreshes that project's generated files instead and never overwrites its project.json. Returns the structured envelope: data.action and data.projectRoot (plus data.projectName and data.generatedFiles for a blank project), or errors with a code and suggestions.",
+      "Create a Flisk project with `flisk project --yes --json`: in projectPath (an existing directory; default the server's directory) write .flisk/project.json and generate its files, or, with template, clone a starter project into a new directory there (then call project_init again with projectPath set to the clone to configure it). name sets project.name of a blank project (the folder's name otherwise). Inside an existing project it refreshes that project's generated files instead and never overwrites its project.json. Returns the structured envelope: for a blank project, data.action and data.projectRoot (plus data.projectName and data.generatedFiles); for a template clone, data.action `cloned`, data.template, data.path (the new directory) and data.runtime; or errors with a code and suggestions.",
     inputSchema: projectInitArgs.inputSchema({
       projectPath: {
         type: "string",

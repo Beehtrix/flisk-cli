@@ -216,6 +216,36 @@ describe("project and scaffold MCP tools return the structured envelope", () => 
     expect(JSON.stringify(result?.data)).not.toContain("exitCode");
     expect(JSON.stringify(result?.data)).not.toContain('"output"');
   });
+  it("returns project_init's template clone envelope with data.path", async () => {
+    const clonePath = `${fixture.projectDir}/agent-stack`;
+    const envelope = {
+      schemaVersion: 1,
+      data: {
+        action: "cloned",
+        template: "agent-stack",
+        path: clonePath,
+        runtime: { docker: true, tilt: true },
+      },
+      errors: [],
+    };
+    const { seen, tools } = recordingTools(JSON.stringify(envelope));
+    const result = await find(tools, "project_init")?.handler({
+      projectPath: fixture.projectDir,
+      template: "agent-stack",
+    });
+    expect(seen[0]?.args).toEqual(["project", "agent-stack", "--yes", "--json"]);
+    expect(seen[0]?.cwd).toBe(fixture.projectDir);
+    expect(result).toEqual({ data: envelope, isError: false });
+    expect(result?.data).toMatchObject({
+      schemaVersion: 1,
+      data: { action: "cloned", template: "agent-stack", path: clonePath },
+      errors: [],
+    });
+    expect(JSON.stringify(result?.data)).not.toContain("projectRoot");
+    expect(JSON.stringify(result?.data)).not.toContain("exitCode");
+    expect(JSON.stringify(result?.data)).not.toContain('"output"');
+    expect(find(tools, "project_init")?.description).toMatch(/data\.path/);
+  });
   it("returns project_templates in the shared envelope without running the CLI", async () => {
     const run = async () => ({ exitCode: 0, stdout: "", stderr: "" });
     const tools = createFliskTools(run);
