@@ -30,11 +30,31 @@ export function unavailableHint(pkg, exitCode, runner = "npx") {
 }
 /** Node-level network failures; an "Error:" line with one of these means the download itself failed. */
 const NETWORK_ERROR_PATTERN = /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|getaddrinfo|fetch failed|network/i;
-/** True when the exporter printed its own error line (an input problem), not a network failure. */
+/** Strip CSI / SGR colour sequences that colour-aware tools may prefix onto an error line. */
+function stripAnsi(text) {
+    let out = "";
+    for (let i = 0; i < text.length; i++) {
+        if (text.charCodeAt(i) === 0x1b && text[i + 1] === "[") {
+            i += 2;
+            while (i < text.length && text[i] !== "m")
+                i++;
+            continue;
+        }
+        out += text[i];
+    }
+    return out;
+}
+/** True when the exporter printed its own error or suggestion (an input problem), not a network failure. */
 export function reportsInputError(stderr) {
-    return stderr
+    return stripAnsi(stderr)
         .split(/\r?\n/)
-        .some((line) => /^error:/i.test(line) && !NETWORK_ERROR_PATTERN.test(line));
+        .some((line) => {
+        const text = line.trimStart();
+        // flisk-export refusals print "Error: …" then one or more "-> …" suggestion lines.
+        if (/^->\s/.test(text))
+            return true;
+        return /^error:/i.test(text) && !NETWORK_ERROR_PATTERN.test(text);
+    });
 }
 /** Runs flisk-export with the caller's terminal and resolves to its exit code. */
 export function runExport(args, spawnFn = spawn, env = process.env) {
