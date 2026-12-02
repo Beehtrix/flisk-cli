@@ -7,7 +7,9 @@
  */
 import { type SpawnOptions, spawn } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
+import { stripVTControlCharacters } from "node:util";
 import { Command } from "commander";
+import pkg from "../../package.json" with { type: "json" };
 import {
   findPackageRunner,
   type NpxInvocation,
@@ -55,11 +57,17 @@ export function unavailableHint(
 const NETWORK_ERROR_PATTERN =
   /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|getaddrinfo|fetch failed|network/i;
 
-/** True when the exporter printed its own error line (an input problem), not a network failure. */
+/** True when the exporter printed its own error or suggestion (an input problem), not a network failure. */
 export function reportsInputError(stderr: string): boolean {
-  return stderr
+  // stripVTControlCharacters removes SGR colours and other CSI (e.g. erase-line \u001b[2K), not only "…m".
+  return stripVTControlCharacters(stderr)
     .split(/\r?\n/)
-    .some((line) => /^error:/i.test(line) && !NETWORK_ERROR_PATTERN.test(line));
+    .some((line) => {
+      const text = line.trimStart();
+      // flisk-export refusals print "Error: …" then one or more "-> …" suggestion lines.
+      if (/^->\s/.test(text)) return true;
+      return /^error:/i.test(text) && !NETWORK_ERROR_PATTERN.test(text);
+    });
 }
 
 /** Runs flisk-export with the caller's terminal and resolves to its exit code. */
@@ -124,8 +132,12 @@ export const exportCommand = new Command("export")
     "Passed to flisk-export: render [dir] [--resource <name>] [--out <dir>] [--force] | wrangler [dir] --resource <name> [--route <host>] [--out <dir>] [--allow-non-worker] [--force] | compose [dir] [--out <dir>] [--force] [--check]",
   )
   .option("--dry-run", "Print the file and write nothing", false)
+  .option("-V, --version", "Print the flisk version")
   .allowUnknownOption()
-  .helpOption(false)
-  .action(async (args: string[], options: { dryRun?: boolean }) => {
+  .action(async (args: string[], options: { dryRun?: boolean; version?: boolean }) => {
+    if (options.version) {
+      console.log(pkg.version);
+      return;
+    }
     process.exitCode = await runExport(buildForwardedExportArgs(args, options));
   });

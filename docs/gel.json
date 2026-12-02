@@ -57,7 +57,8 @@
     "env-example-parity": "report",
     "seo-meta": "report",
     "site-files": "report",
-    "legal-pages": "report"
+    "legal-pages": "report",
+    "crawl-trap": "report"
   },
   "report_reasons": {
     "frozen-install": "4 CI installs (npm install on windows and in flisk-import, bun add for Stryker) and 7 template/example package.json files have no lockfile; each needs a CI change that only a green run can prove"
@@ -112,9 +113,7 @@
       "runtime/engine/scripts/check-lib-publish.sh": 1,
       "runtime/engine/scripts/debug-container.sh": 3,
       "scripts/audit-codebase.sh": 10,
-      "scripts/ci/select-unit-tests.sh": 3,
       "scripts/e2e/collect-evidence.sh": 7,
-      "scripts/e2e/queue-reuse-base.sh": 3,
       "scripts/e2e/queue-suite-paths.sh": 5,
       "scripts/e2e/retry-infra.sh": 5,
       "scripts/e2e/select-journeys.sh": 7,
@@ -135,7 +134,6 @@
       "tests/e2e/journeys/compose-import/run.sh": 11,
       "tests/e2e/journeys/demo/run.sh": 7,
       "tests/e2e/journeys/dev-loop/go-dev-loop.sh": 4,
-      "tests/e2e/journeys/dev-loop/python-dev-loop.sh": 3,
       "tests/e2e/journeys/distribution/run.sh": 17,
       "tests/e2e/journeys/next-postgres/run.sh": 8,
       "tests/e2e/journeys/plmail/run.sh": 9,
@@ -144,9 +142,6 @@
       "tests/e2e/lib/lib.sh": 12,
       "tests/e2e/orm/drizzle/run.sh": 9,
       "tests/e2e/platforms/container-image/run.sh": 12,
-      "tests/e2e/resource-types/backend/run.sh": 3,
-      "tests/e2e/resource-types/bring-your-own/run.sh": 2,
-      "tests/e2e/resource-types/bring-your-own/verify-byo-example.sh": 3,
       "tests/e2e/resource-types/bring-your-own/verify-byo-flisk.sh": 4,
       "tests/e2e/resource-types/bring-your-own/verify-byo-hpc.sh": 6,
       "tests/e2e/resource-types/bring-your-own/verify-byo-infra.sh": 10,
