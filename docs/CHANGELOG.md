@@ -4,6 +4,7 @@ Notable changes to the `flisk` CLI. Versions match [npm](https://www.npmjs.com/p
 
 ## Unreleased
 
+- `flisk doctor --json` now uses `schemaVersion: 2`: skipped checks report `didPass: null` and `status: "skipped"` instead of `didPass: true`, so consumers that filter on `didPass` no longer treat untested checks as healthy. Human `--all` output still counts skipped checks in the summary line. Fixes #214.
 - `flisk distribute status --init` now selects channels based on each resource's type (for example, `frontend` gets `toolradar`, `product-hunt`, and `awesome-lists` instead of all 17 channels including MCP directories), and `flisk distribute kit` skips writing `.claude-plugin/plugin.json` with a warning when a resource exposes no MCP server, skill, or tool (#161).
 - `flisk projects --json` (and `flisk info --json`) now prints the machine envelope as one compact single line on stdout, matching the other `--json` commands (#145).
 - `flisk eject --dry-run` no longer says it wrote `EJECTED.md`: the heading is `Would write:`, and `--json` reports `created: false` with the planned file in a new `wouldCreate` list. In a local-process project, `--json` now lists the `service.json` files under `userFiles` and leaves `generatedFiles` empty, matching the text. Fixes #160.

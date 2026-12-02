@@ -14,19 +14,40 @@ export interface PortOwnerDetails {
     setting?: string;
     [key: string]: unknown;
 }
+/** Outcome of one doctor check for machine consumers (`flisk doctor --json`). */
+export type DoctorCheckStatus = "pass" | "fail" | "warn" | "skipped";
 export interface CheckResult {
     name: string;
     durationMs?: number;
-    didPass: boolean;
+    /**
+     * Whether the check passed. `null` when the check did not run (`isSkipped: true`).
+     * Never combine `didPass: true` with `isSkipped: true` — consumers that filter on
+     * `didPass` would treat an untested check as healthy.
+     */
+    didPass: boolean | null;
     message: string;
     fix?: string;
     /** Check could not run meaningfully (e.g. nothing started yet); not a failure. */
     isSkipped?: boolean;
     /** Informational warning that does not fail the check unless strict mode is enabled. */
     isWarning?: boolean;
+    /** Explicit outcome; when omitted, derived from `didPass` / `isSkipped` / `isWarning`. */
+    status?: DoctorCheckStatus;
     /** Structured observed metadata (e.g. busy port owner, process, or container) for machine reports. */
     observed?: PortOwnerDetails | unknown;
 }
+/**
+ * Build a skipped check result. `didPass` is `null` so a consumer that filters on
+ * `didPass` does not treat an untested check as healthy (#214).
+ */
+export declare function skippedCheck(name: string, message: string, extras?: Omit<CheckResult, "name" | "didPass" | "message" | "isSkipped" | "status">): CheckResult;
+/** Derive the machine-facing status for a check result. */
+export declare function doctorCheckStatus(check: CheckResult): DoctorCheckStatus;
+/**
+ * Normalize a check for JSON output: skipped checks always have `didPass: null` and
+ * `status: "skipped"`, even if a probe still set `didPass: true`.
+ */
+export declare function normalizeCheckResult(check: CheckResult): CheckResult;
 export type DoctorActionStatus = "planned" | "applied" | "skipped" | "failed";
 /** One repair `flisk doctor --fix` plans or performs. Part of the `--json` report (`data.actions`). */
 export interface DoctorAction {

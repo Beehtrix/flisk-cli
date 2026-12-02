@@ -12,8 +12,27 @@ import type {
   PortOwnerDetails,
   ValidationResult,
 } from "../diagnostics.js";
+import { normalizeCheckResult, skippedCheck } from "../diagnostics.js";
 
 describe("diagnostics types", () => {
+  it("shapes a skipped check with didPass null", () => {
+    const skipped = skippedCheck("Bun", "Docker not running - skipped Bun check");
+    expect(skipped).toMatchObject({
+      didPass: null,
+      isSkipped: true,
+      status: "skipped",
+    });
+    expect(
+      normalizeCheckResult({ name: "X", didPass: null, isSkipped: true, message: "x" }),
+    ).toEqual({
+      name: "X",
+      didPass: null,
+      isSkipped: true,
+      status: "skipped",
+      message: "x",
+    });
+  });
+
   it("shapes a check result with structured observations", () => {
     const observed: PortOwnerDetails = {
       ownerType: "docker",
