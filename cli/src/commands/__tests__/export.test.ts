@@ -12,13 +12,14 @@ vi.mock("node:child_process", async (importOriginal) => ({
   spawn: (...args: unknown[]) => mocks.spawn(...args),
 }));
 
-import { createTempDir, npxArgs, runCommandInProcess } from "../../test-support/index.js";
+import { createTempProject, npxArgs, runCommandInProcess } from "../../test-support/index.js";
 import { itSelectsPackageRunner } from "../../test-support/runner-selection.js";
 import {
   buildForwardedExportArgs,
   EXPORT_PACKAGE,
   exportCommand,
   exportInvocation,
+  exportProjectDir,
   runExport,
 } from "../export.js";
 
@@ -93,6 +94,15 @@ describe("flisk export", () => {
     expect(inv.args).toEqual(["--yes", "./local.tgz", "render"]);
   });
 
+  it("finds the project directory of an export target, skipping option values", () => {
+    expect(exportProjectDir(["render"], "/cwd")).toBe("/cwd");
+    expect(exportProjectDir(["render", "--resource", "api", "--out", "o"], "/cwd")).toBe("/cwd");
+    expect(exportProjectDir(["compose", "--check", "sub"], "/cwd")).toMatch(/[\\/]cwd[\\/]sub$/);
+    expect(exportProjectDir(["render", "--help"], "/cwd")).toBeNull();
+    expect(exportProjectDir([], "/cwd")).toBeNull();
+    expect(exportProjectDir(["bogus"], "/cwd")).toBeNull();
+  });
+
   it("passes --dry-run through once", () => {
     expect(buildForwardedExportArgs(["render"], { dryRun: true })).toEqual(["render", "--dry-run"]);
     expect(buildForwardedExportArgs(["render", "--dry-run"], { dryRun: true })).toEqual([
@@ -103,7 +113,7 @@ describe("flisk export", () => {
   });
 
   it("runs the command through npx with the terminal and its arguments", async () => {
-    const dir = createTempDir();
+    const dir = createTempProject();
     mocks.spawn.mockImplementation(fakeSpawn({ code: 0 }).spawnFn);
     const result = await runCommandInProcess(
       exportCommand,

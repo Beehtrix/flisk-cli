@@ -26,5 +26,10 @@ export declare function runExport(args: string[], spawnFn?: SpawnFn, env?: NodeJ
 export declare function buildForwardedExportArgs(args: string[], options?: {
     dryRun?: boolean;
 }): string[];
+/**
+ * The directory an export target reads service.json from: its `[dir]` argument, or the current directory.
+ * Returns null for anything that is not render, wrangler or compose, and for --help, which need no project.
+ */
+export declare function exportProjectDir(args: string[], cwd?: string): string | null;
 export declare const exportCommand: Command;
 export {};

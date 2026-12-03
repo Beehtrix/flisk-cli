@@ -6,10 +6,12 @@
  * export scope agreed in AGENTS.md, "Local-only by default").
  */
 import { type SpawnOptions, spawn } from "node:child_process";
+import { resolve } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { stripVTControlCharacters } from "node:util";
 import { Command } from "commander";
 import pkg from "../../package.json" with { type: "json" };
+import { errorFactories } from "../utils/errors.js";
 import {
   findPackageRunner,
   type NpxInvocation,
@@ -19,6 +21,7 @@ import {
   packageRunnerInvocation,
   safePackageSpec,
 } from "../utils/npx-invocation.js";
+import { findProjectRoot } from "../utils/paths.js";
 
 /**
  * The generators live in their own repo (flisk-sh/flisk-export) so they can ship without a CLI release, and are run
@@ -123,6 +126,26 @@ export function buildForwardedExportArgs(
   return forwarded;
 }
 
+const EXPORT_TARGETS = new Set(["render", "wrangler", "compose"]);
+/** Exporter options that take a value, so the value is not read as the project directory. */
+const EXPORT_VALUE_OPTIONS = new Set(["--resource", "--route", "--out"]);
+
+/**
+ * The directory an export target reads service.json from: its `[dir]` argument, or the current directory.
+ * Returns null for anything that is not render, wrangler or compose, and for --help, which need no project.
+ */
+export function exportProjectDir(args: string[], cwd: string = process.cwd()): string | null {
+  const [target, ...rest] = args;
+  if (!target || !EXPORT_TARGETS.has(target)) return null;
+  if (rest.includes("--help") || rest.includes("-h")) return null;
+  for (let i = 0; i < rest.length; i++) {
+    const arg = rest[i] as string;
+    if (EXPORT_VALUE_OPTIONS.has(arg)) i++;
+    else if (!arg.startsWith("-")) return resolve(cwd, arg);
+  }
+  return cwd;
+}
+
 export const exportCommand = new Command("export")
   .description(
     "Write render.yaml, wrangler.toml or a standalone docker-compose.yml from service.json; never deploys or calls a cloud API (runs flisk-export)",
@@ -139,5 +162,9 @@ export const exportCommand = new Command("export")
       console.log(pkg.version);
       return;
     }
+    // Check for a project first, so an empty directory gets the same message as every other command instead of an
+    // exporter error (or its network hint, #179).
+    const dir = exportProjectDir(args);
+    if (dir && !findProjectRoot(dir)) errorFactories.notInProject().exit();
     process.exitCode = await runExport(buildForwardedExportArgs(args, options));
   });

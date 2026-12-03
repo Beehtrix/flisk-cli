@@ -105,7 +105,7 @@ export const COMMAND_SPECS = [
     {
         name: "projects",
         path: ["projects"],
-        description: "Show project information and configuration status",
+        description: "Show project information and configuration status. Outside a project it lists the Flisk projects running on this machine and exits 0; with --check it exits 1",
         aliases: ["info"],
         hidden: false,
         hasAction: true,
