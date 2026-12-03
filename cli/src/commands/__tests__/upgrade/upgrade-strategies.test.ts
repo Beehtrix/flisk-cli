@@ -333,6 +333,34 @@ describe("upgradeAllInstallations", () => {
     }
   });
 
+  it("does not replace a binary that is newer than the latest release (#275)", async () => {
+    const fakeBin = join(tempDir, "flisk");
+    writeFileSync(fakeBin, "ELF");
+    m.findAllOnPathMock.mockReturnValue([fakeBin]);
+    m.findOnPathMock.mockReturnValue(null);
+    m.execFileSyncMock.mockImplementation((cmd: string, args: string[]) => {
+      if (cmd === "file") return "ELF 64-bit executable";
+      if (args?.[0] === "version") return "1.4.78\n";
+      return "";
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ ok: true, json: async () => ({ tag_name: "v1.4.75" }) }),
+    );
+
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const ok = await upgrade.upgradeAllInstallations(false);
+      expect(ok).toBe(true);
+      const text = logSpy.mock.calls.flat().join(" ");
+      expect(text).toContain("is newer than the latest release (1.4.75)");
+      expect(text).not.toContain("Updating");
+      expect(fetch).toHaveBeenCalledTimes(1);
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+
   it("updates binary when installed version is older than latest release tag", async () => {
     const fakeBin = join(tempDir, "flisk");
     writeFileSync(fakeBin, "ELF");

@@ -103,6 +103,31 @@ describe("upgradeCommand action handler", () => {
       expect(res.stdout).toContain("1.3.186 (current) = 1.3.186 (latest)");
     });
 
+    it("does not offer a downgrade when the binary channel's latest is older than the running version (#275)", async () => {
+      m.getPackageVersionMock.mockReturnValue("1.4.78");
+      stubFetchLatestRelease("v1.4.75");
+
+      const res = await runUpgrade(["--dry-run"]);
+      expect(res.status).toBe(0);
+      expect(res.stdout).not.toContain("Upgrade available");
+      expect(res.stdout).not.toContain("Dry run mode - would perform:");
+      expect(res.stdout).toContain(
+        "You are on 1.4.78; the binary channel's latest is 1.4.75 (older). Nothing to do.",
+      );
+      expect(m.promptConfirmMock).not.toHaveBeenCalled();
+    });
+
+    it("never replaces a binary with a lower version on --yes without --force (#275)", async () => {
+      m.getPackageVersionMock.mockReturnValue("1.4.78");
+      stubFetchLatestRelease("v1.4.75");
+
+      const res = await runUpgrade(["--yes"]);
+      expect(res.status).toBe(0);
+      expect(res.stdout).toContain("Nothing to do.");
+      expect(res.stdout).not.toContain("Upgrade complete!");
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
     it("shows upgrade available and prompts when installed version is older than latest binary release", async () => {
       m.getPackageVersionMock.mockReturnValue("1.3.0");
       stubFetchLatestRelease("v1.4.0");
