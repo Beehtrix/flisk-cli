@@ -20,6 +20,7 @@ import { clearDiscoveryCache } from "../utils/discovery-context.js";
 import { chooseResourcePath, isPathDiscovered, readDiscoveryPaths, } from "../utils/discovery-paths.js";
 import { errorFactories, FliskError, getErrorMessage, requireProjectRoot, runCommand, } from "../utils/errors.js";
 import { showCommandHeader } from "../utils/formatting.js";
+import { CATCH_ALL_BASE_PATH, frontendsOnRoute, manifestLocation, normalizeBasePath, otherFrontends, suggestFreeBasePath, } from "../utils/frontend-routes.js";
 import { createInfraServiceJson, defaultFrameworkOfType, frameworksOfType, INFRA_PRESETS, infraFrameworkFor, isInfraFramework, isInfraResourceType, isPresetResourceType, replacementForRemovedType, } from "../utils/infra-presets.js";
 import { runJsonCommand } from "../utils/json-command.js";
 import { isPortListening } from "../utils/native-runtime.js";
@@ -202,13 +203,31 @@ export function resolveBasePath(value) {
     if (value === undefined || value === "")
         return undefined;
     const basePath = value.startsWith("/") ? value : `/${value}`;
+    // `/shop/` and `/shop` are one route, so only the one form is stored (#272).
     if (isValidBasePath(basePath))
-        return basePath;
+        return normalizeBasePath(basePath);
     const suggestion = suggestBasePath(value);
     throw new FliskError(`--base-path must be a path such as /storefront (lower-case letters, digits, "-" and "/"), not ${JSON.stringify(value)}.`, [
         `Try --base-path ${suggestion}`,
         "Or leave --base-path out to use the service name as the default route (such as /web)",
     ]);
+}
+/**
+ * A frontend's route must be its own (#272). Refuses a base path another frontend already serves, naming it and suggesting a
+ * free one. `/` is the catch-all and is allowed for one frontend; next to other frontends it prints a warning that states
+ * the precedence. The resource being registered again is not its own conflict.
+ */
+function assertBasePathAvailable(projectRoot, basePath, name, resources) {
+    const [taken] = frontendsOnRoute(basePath, resources, name);
+    if (taken) {
+        throw new FliskError(`--base-path ${basePath} is already used by ${taken.name} (${manifestLocation(projectRoot, taken)}).`, [
+            `Try --base-path ${suggestFreeBasePath(basePath, name, resources)}`,
+            "Or change the base path of the other frontend first",
+        ]);
+    }
+    if (basePath === CATCH_ALL_BASE_PATH && otherFrontends(resources, name).length > 0) {
+        console.warn(chalk.yellow(`⚠  --base-path / is the catch-all: ${name} serves every path not taken by another route. A longer base path wins, so the other frontends keep their own routes, but a mistyped URL lands on ${name}.`));
+    }
 }
 function assertExistingFrontendBasePath(existingBasePath, existingServiceJsonPath) {
     if (existingBasePath === undefined)
@@ -1183,6 +1202,9 @@ export const resourceCommand = addResourceListHint(addYesOption(new Command("res
         const basePath = resourceType === "frontend" && earlyAppType === "frontend"
             ? (preValidatedBasePath ?? resolveBasePath(options.basePath))
             : undefined;
+        if (basePath !== undefined) {
+            assertBasePathAvailable(projectRoot, basePath, resourceName, allResources);
+        }
         if (resourceType !== "agent" &&
             (options.runtime !== undefined || options.durability !== undefined)) {
             throw new FliskError("--runtime and --durability can only be used with --type agent.", [
