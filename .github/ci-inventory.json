@@ -310,7 +310,7 @@
 			"job": "grant",
 			"tier": "bot",
 			"required": false,
-			"reason": "Grants the Discord Founding Contributor role for merged PR links posted in #start-here, and syncs tier and belt roles hourly",
+			"reason": "Dispatched every 3 minutes (20 runs/hour, ~112 runner minutes/day) by workers/discord-bot-trigger to grant Discord Founding Contributor roles for merged PR links in #start-here, with hourly tier/belt level sync at minute :18 UTC (#238)",
 			"owner": "maintainers"
 		},
 		{
@@ -1107,6 +1107,14 @@
 			"tier": "test",
 			"required": false,
 			"reason": "Scripted agent recovery experiment (fault G) on real PostgreSQL, plus the result-file gate",
+			"owner": "maintainers"
+		},
+		{
+			"workflow": "release-parity.yml",
+			"job": "check-parity",
+			"tier": "release",
+			"required": false,
+			"reason": "Fails when a release tag on flisk-sh/flisk-cli has no matching published release in flisk-sh/releases (#211)",
 			"owner": "maintainers"
 		}
 	]

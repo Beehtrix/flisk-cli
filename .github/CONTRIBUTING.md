@@ -65,10 +65,10 @@ New here? The [contributor quick start](../docs/contributing/quick-start.md) goe
 [![Open in VS Code](https://img.shields.io/badge/Open%20in-VS%20Code-2f363d?style=for-the-badge&labelColor=2f363d)](vscode://vscode.git/clone?url=https://github.com/flisk-sh/flisk-cli)
 [![Use with Claude Code](https://img.shields.io/badge/Use%20with-Claude%20Code-2f363d?style=for-the-badge&labelColor=2f363d)](https://claude.ai/code)
 [![Use with Codex](https://img.shields.io/badge/Use%20with-Codex-2f363d?style=for-the-badge&labelColor=2f363d)](https://chatgpt.com/codex)
-[![Use with Devin](https://img.shields.io/badge/Use%20with-Devin-2f363d?style=for-the-badge&labelColor=2f363d)](https://app.devin.ai/?prompt=Contribute%20to%20the%20Flisk%20CLI.%20Read%20the%20contributing%20guide%20at%20https%3A%2F%2Fgithub.com%2Fflisk-sh%2Fflisk%2Fblob%2Fmain%2FCONTRIBUTING.md%20and%20walk%20me%20through%20my%20first%20change%20step%20by%20step.)
+[![Use with Devin](https://img.shields.io/badge/Use%20with-Devin-2f363d?style=for-the-badge&labelColor=2f363d)](https://app.devin.ai/?prompt=Contribute%20to%20the%20Flisk%20CLI.%20Read%20the%20contributing%20guide%20at%20https%3A%2F%2Fgithub.com%2Fflisk-sh%2Fflisk-cli%2Fblob%2Fmain%2F.github%2FCONTRIBUTING.md%20and%20walk%20me%20through%20my%20first%20change%20step%20by%20step.)
 [![Use with Coder](https://img.shields.io/badge/Use%20with-Coder-2f363d?style=for-the-badge&labelColor=2f363d)](https://coder.com)
 [![Use with Zed](https://img.shields.io/badge/Use%20with-Zed-2f363d?style=for-the-badge&labelColor=2f363d)](https://zed.dev)
-[![Use with Cursor](https://img.shields.io/badge/Use%20with-Cursor-2f363d?style=for-the-badge&labelColor=2f363d)](cursor://anysphere.cursor-deeplink/prompt?text=Contribute%20to%20the%20Flisk%20CLI.%20Read%20the%20contributing%20guide%20at%20https%3A%2F%2Fgithub.com%2Fflisk-sh%2Fflisk%2Fblob%2Fmain%2FCONTRIBUTING.md%20and%20walk%20me%20through%20my%20first%20change%20step%20by%20step.)
+[![Use with Cursor](https://img.shields.io/badge/Use%20with-Cursor-2f363d?style=for-the-badge&labelColor=2f363d)](cursor://anysphere.cursor-deeplink/prompt?text=Contribute%20to%20the%20Flisk%20CLI.%20Read%20the%20contributing%20guide%20at%20https%3A%2F%2Fgithub.com%2Fflisk-sh%2Fflisk-cli%2Fblob%2Fmain%2F.github%2FCONTRIBUTING.md%20and%20walk%20me%20through%20my%20first%20change%20step%20by%20step.)
 [![Use with Windsurf](https://img.shields.io/badge/Use%20with-Windsurf-2f363d?style=for-the-badge&labelColor=2f363d)](https://windsurf.com)
 [![Use with Codeanywhere](https://img.shields.io/badge/Use%20with-Codeanywhere-2f363d?style=for-the-badge&labelColor=2f363d)](https://codeanywhere.com)
 [![Use with Augment Code](https://img.shields.io/badge/Use%20with-Augment%20Code-2f363d?style=for-the-badge&labelColor=2f363d)](https://www.augmentcode.com)
@@ -129,10 +129,13 @@ Maintainers aim to reply within one working day.
 
 ## Code review
 
-Every change goes through a pull request. Before a pull request is merged:
+Every change goes through a pull request targeting `main`. Before a pull request is merged (see [`.github/rulesets/main.json`](rulesets/main.json) and [branch rulesets](rulesets/README.md)):
 
-- The required checks pass: lint, typecheck, tests and fuzz (see `.github/workflows/ci.yml`).
-- At least one person other than the author has reviewed the change. Authors cannot approve their own pull requests.
+- The required status checks enforced by the `main: require pull request` ruleset pass:
+  - **`📋 Summary`** (`.github/workflows/ci.yml`): aggregate CI gate covering lint, typecheck, fuzz, schema, CLI unit tests, repo script checks, and package smoke tests.
+  - **`🧐 PR summary review`** (`.github/workflows/ci.yml`): verifies the PR description includes a plain-language summary and completed verification notes.
+- At least one person other than the author has approved the change. Authors cannot approve their own pull requests, and pushing new commits dismisses stale approvals (`dismiss_stale_reviews_on_push`).
+- Repository admins use `pull_request`-only bypass mode (never `always`), so direct pushes to `main` are blocked and any emergency bypass happens inside a pull request.
 - The reviewer checks that the change does what the linked issue asks, that it has tests (see [Tests](#tests)), and that it does not weaken security checks or validation.
 - Review comments that request changes are resolved before merge, or the author explains why they do not apply.
 

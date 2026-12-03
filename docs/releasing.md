@@ -133,7 +133,7 @@ It accepts an **exact** candidate, or an **ancestor** candidate when no commit s
 | `.github/workflows-disabled/publish-cli-image.yml` | Publishes the CLI image built from the candidate |
 | `runtime/**` | Packaged engine and extension assets; most runtime paths are in the npm `files` list, excluding test and documentation folders |
 
-An ancestor candidate cannot cover a commit that changes any of these paths. That is why a starter-template-only change ([#3050](https://github.com/flisk-sh/flisk-cli/pull/3050)) made the gate refuse `main`: the template is inside `cli/**` and is packaged into the tarball, even though no CLI runtime code moved. Cut a new candidate after such a change; see the [moving-`main` troubleshooting row](#troubleshooting).
+An ancestor candidate cannot cover a commit that changes any of these paths. That is why a starter-template-only change (`flisk#3050`) made the gate refuse `main`: the template is inside `cli/**` and is packaged into the tarball, even though no CLI runtime code moved. Cut a new candidate after such a change; see the [moving-`main` troubleshooting row](#troubleshooting).
 
 ### 3. Dispatch the release
 
@@ -222,11 +222,12 @@ A release without `checksums.txt.intoto.jsonl` has no provenance; that is expect
 One command runs all of the above except the cosign and attestation checks, and also checks GitHub Packages:
 
 ```bash
-scripts/verify-release.sh <version>       # npm, binaries release, checksums release, assets, tag, GitHub Packages
+scripts/verify-release.sh <version>       # npm, binaries release, checksums release, assets, tag, tag parity, GitHub Packages
 GITHUB_PACKAGES_TOKEN=<read:packages token> scripts/verify-release.sh <version>   # also reads npm.pkg.github.com
+node scripts/check-release-parity.mjs     # fails if recent flisk-sh/flisk-cli tags are missing from flisk-sh/releases
 ```
 
-It exits non-zero when a channel is missing, so a maintainer or agent can run it as the last release step. See also the [maintainer checks for GitHub Packages](github-packages.md#maintainer-release-checks).
+It exits non-zero when a channel is missing, so a maintainer or agent can run it as the last release step. `.github/workflows/release-parity.yml` also runs `scripts/check-release-parity.mjs` on published releases, `v*.*.*` tags, a daily schedule, and manual dispatch. See also the [maintainer checks for GitHub Packages](github-packages.md#maintainer-release-checks).
 
 What a finished release looks like on both repositories (screenshots are 1.4.34 as of 2026-11-04, signed out, so your view may differ slightly):
 
