@@ -231,6 +231,101 @@ describe("--base-path validation", () => {
       expect(promptMocks.promptMultiSelect).not.toHaveBeenCalled();
     }
 
+    // #272: the route a frontend takes must be unique in the project, and `/shop/` and `/shop` are one route.
+    describe("duplicate and catch-all base paths (#272)", () => {
+      const readBasePath = (serviceJson: string): unknown =>
+        JSON.parse(readFileSync(serviceJson, "utf8")).basePath;
+
+      it("stores /shop/ without the trailing slash", async () => {
+        const serviceJson = await createFrontend("web", "/shop/");
+        expect(readBasePath(serviceJson)).toBe("/shop");
+        expectVerifiable(serviceJson);
+      });
+
+      it("refuses a base path another frontend already uses, names it, and suggests a free one", async () => {
+        await createFrontend("web", "/shop/");
+        const { exitCode, errorText } = await runFreshResource([
+          "web4",
+          "--type",
+          "frontend",
+          "--stack",
+          "shop",
+          "--base-path",
+          "/shop",
+          "--yes",
+        ]);
+        expect(exitCode).toBe(1);
+        expect(errorText).toContain("--base-path /shop is already used by web (services/shop/web)");
+        expect(errorText).toContain("Try --base-path /shop-2");
+        expect(existsSync(join(tempDir, "services", "shop", "web4"))).toBe(false);
+      });
+
+      it("refuses a base path equal to the default route of a frontend without one", async () => {
+        const { exitCode } = await runFreshResource([
+          "web3",
+          "--type",
+          "frontend",
+          "--stack",
+          "shop",
+          "--yes",
+        ]);
+        expect(exitCode).toBeUndefined();
+        const { exitCode: secondExit, errorText } = await runFreshResource([
+          "other",
+          "--type",
+          "frontend",
+          "--stack",
+          "shop",
+          "--base-path",
+          "/web3",
+          "--yes",
+        ]);
+        expect(secondExit).toBe(1);
+        expect(errorText).toContain("--base-path /web3 is already used by web3");
+      });
+
+      it("refuses a second catch-all / and allows the first", async () => {
+        const serviceJson = await createFrontend("web2", "/");
+        expect(readBasePath(serviceJson)).toBe("/");
+        const { exitCode, errorText } = await runFreshResource([
+          "web5",
+          "--type",
+          "frontend",
+          "--stack",
+          "shop",
+          "--base-path",
+          "/",
+          "--yes",
+        ]);
+        expect(exitCode).toBe(1);
+        expect(errorText).toContain("--base-path / is already used by web2");
+        expect(existsSync(join(tempDir, "services", "shop", "web5"))).toBe(false);
+      });
+
+      it("warns when / is added next to other frontends and says the other routes win", async () => {
+        await createFrontend("web", "/shop");
+        const warnings: string[] = [];
+        const warnSpy = vi.spyOn(console, "warn").mockImplementation((...parts: unknown[]) => {
+          warnings.push(parts.map(String).join(" "));
+        });
+        try {
+          const serviceJson = await createFrontend("web2", "/");
+          expect(readBasePath(serviceJson)).toBe("/");
+        } finally {
+          warnSpy.mockRestore();
+        }
+        const text = warnings.join("\n");
+        expect(text).toContain("catch-all");
+        expect(text).toContain("longer base path");
+      });
+
+      it("accepts re-registering a frontend with its own base path", async () => {
+        await createFrontend("web", "/shop");
+        const serviceJson = await createFrontend("web", "/shop/");
+        expect(readBasePath(serviceJson)).toBe("/shop");
+      });
+    });
+
     it("writes a valid path as given and the file passes the config verify checks", async () => {
       const serviceJson = await createFrontend("web", "/storefront");
       expect(JSON.parse(readFileSync(serviceJson, "utf-8")).basePath).toBe("/storefront");

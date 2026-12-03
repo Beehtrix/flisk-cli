@@ -194,6 +194,46 @@ describe("flisk config verify --json", () => {
     );
   }, 120_000);
 
+  it("reports two frontends on one base path in a hand-edited project (#272)", () => {
+    const frontend = { appType: "frontend", type: "frontend", dependsOn: [] };
+    const projectRoot = createTempProject({
+      projectJson: verifyProject("verify-base-paths"),
+      stacks: {
+        shop: {
+          web: { ...frontend, port: 3000, appName: "web", basePath: "/shop" },
+          web4: { ...frontend, port: 3001, appName: "web4", basePath: "/shop/" },
+        },
+      },
+    });
+
+    const result = runVerify(projectRoot);
+
+    expect(result.status).toBe(1);
+    const report = parseEnvelope(result.stdout);
+    expect(report.data.valid).toBe(false);
+    expect(report.data.errors).toContainEqual(
+      expect.stringMatching(/base path used by more than one frontend:\n {4}\/shop: web, web4/),
+    );
+  }, 120_000);
+
+  it("warns, without failing, about a catch-all / next to other frontends (#272)", () => {
+    const frontend = { appType: "frontend", type: "frontend", dependsOn: [] };
+    const projectRoot = createTempProject({
+      projectJson: verifyProject("verify-catch-all"),
+      stacks: {
+        shop: {
+          web: { ...frontend, port: 3000, appName: "web", basePath: "/shop" },
+          web2: { ...frontend, port: 3001, appName: "web2", basePath: "/" },
+        },
+      },
+    });
+
+    const report = parseEnvelope(runVerify(projectRoot).stdout);
+
+    expect(report.data.errors).not.toContainEqual(expect.stringContaining("base path"));
+    expect(report.data.warnings).toContainEqual(expect.stringContaining("catch-all"));
+  }, 120_000);
+
   it("reports a port flisk up refuses and warns about two backends on one port", () => {
     const backend = { appType: "backend", type: "backend", dependsOn: [] };
     const projectRoot = createTempProject({
