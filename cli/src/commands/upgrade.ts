@@ -92,11 +92,10 @@ export function classifyRunningInstall(
   if (runningName === "flisk" || runningName === "flisk.exe") {
     return { method: managedMethodForPath(execPath) ?? "binary", path: execPath };
   }
-  if (runningName === "node" || runningName === "node.exe") {
-    const normalizedScriptPath = scriptPath.toLowerCase();
-    if (normalizedScriptPath.includes("node_modules") || normalizedScriptPath.includes(".npm")) {
-      return { method: "npm", path: scriptPath };
-    }
+  // The process that runs flisk.js is the install to upgrade, not whichever flisk is first on PATH (#275).
+  if (["node", "node.exe", "bun", "bun.exe"].includes(runningName)) {
+    const packageManager = packageManagerForPath(scriptPath.toLowerCase());
+    if (packageManager) return { method: packageManager, path: scriptPath };
   }
   return null;
 }
@@ -840,6 +839,12 @@ export async function upgradeAllInstallations(dryRun: boolean): Promise<boolean>
       } catch {}
       if (current === latest) {
         console.log(chalk.green(`\n${install.path} is already current (${current}).`));
+      } else if (latest && isChannelBehind(current, latest)) {
+        console.log(
+          chalk.green(
+            `\n${install.path} (${current}) is newer than the latest release (${latest}).`,
+          ),
+        );
       } else {
         console.log(chalk.cyan(`\nUpdating ${install.path} (${current || "unknown"} → ${latest})`));
         success = (await upgradeViaBinary(install.path, release)) && success;
@@ -987,9 +992,24 @@ interface UpgradeDryRunOptions {
   json?: boolean;
 }
 
+/** True when `latest` is a plain x.y.z version strictly older than `current`, so applying it would downgrade (#275). */
+function isChannelBehind(current: string, latest: string): boolean {
+  return isOlderVersion(latest, current);
+}
+
+function logAheadOfChannel(current: string, channel: UpgradeChannel, latest: string): void {
+  console.log(
+    chalk.green(
+      `\n✅ You are on ${current}; the ${channel} channel's latest is ${latest} (older). Nothing to do.`,
+    ),
+  );
+  console.log(chalk.gray("   Tip: Use --force to install the channel's version anyway"));
+}
+
 interface UpgradeDryRunResolution {
   latestVersion: string;
   upgradeAvailable: boolean;
+  aheadOfChannel?: boolean;
   channel: UpgradeChannel;
   latestBinaryVersion?: string | null;
   latestNpmVersion?: string | null;
@@ -1032,7 +1052,9 @@ async function resolveUpgradeDryRunVersion(
     const latestVersion = normalizeReleaseVersion(release.tag);
     return {
       latestVersion,
-      upgradeAvailable: latestVersion !== currentVersion,
+      upgradeAvailable:
+        latestVersion !== currentVersion && !isChannelBehind(currentVersion, latestVersion),
+      aheadOfChannel: isChannelBehind(currentVersion, latestVersion),
       channel: "binary",
       latestBinaryVersion: latestVersion,
       latestNpmVersion,
@@ -1075,7 +1097,13 @@ async function resolveUpgradeDryRunVersion(
       "For Bun: bun install -g @flisk-sh/flisk@latest",
     ]);
   }
-  return { latestVersion, upgradeAvailable: latestVersion !== currentVersion, channel: "npm" };
+  return {
+    latestVersion,
+    upgradeAvailable:
+      latestVersion !== currentVersion && !isChannelBehind(currentVersion, latestVersion),
+    aheadOfChannel: isChannelBehind(currentVersion, latestVersion),
+    channel: "npm",
+  };
 }
 
 async function runUpgradeJson(options: UpgradeDryRunOptions): Promise<void> {
@@ -1127,12 +1155,14 @@ async function runUpgradeJson(options: UpgradeDryRunOptions): Promise<void> {
   const channel = upgradeChannelFor(effective);
   let latestVersion: string | null = null;
   let upgradeAvailable = false;
+  let aheadOfChannel = false;
   let latestBinaryVersion: string | null | undefined = channel === "binary" ? null : undefined;
   let latestNpmVersion: string | null | undefined = channel === "binary" ? null : undefined;
   try {
     const resolved = await resolveUpgradeDryRunVersion(effective, currentVersion);
     latestVersion = resolved.latestVersion;
     upgradeAvailable = resolved.upgradeAvailable;
+    aheadOfChannel = resolved.aheadOfChannel === true;
     latestBinaryVersion = resolved.latestBinaryVersion;
     latestNpmVersion = resolved.latestNpmVersion;
   } catch (err: unknown) {
@@ -1147,6 +1177,7 @@ async function runUpgradeJson(options: UpgradeDryRunOptions): Promise<void> {
         currentVersion,
         latestVersion,
         upgradeAvailable,
+        ...(aheadOfChannel ? { aheadOfChannel } : {}),
         channel,
         ...(channel === "binary"
           ? {
@@ -1295,7 +1326,12 @@ export function createUpgradeCommand(): Command {
           process.exit(0);
         }
 
-        if (latestVersion !== currentVersion) {
+        if (isChannelBehind(currentVersion, latestVersion) && !options.force) {
+          logAheadOfChannel(currentVersion, "binary", latestVersion);
+          process.exit(0);
+        }
+
+        if (latestVersion !== currentVersion && !isChannelBehind(currentVersion, latestVersion)) {
           console.log(chalk.yellow(`\n⬆️  Upgrade available: ${currentVersion} → ${latestVersion}`));
         } else if (options.force) {
           console.log(chalk.yellow(`\n🔄 Force upgrade requested (currently ${currentVersion})`));
@@ -1355,7 +1391,12 @@ export function createUpgradeCommand(): Command {
           process.exit(0);
         }
 
-        if (currentVersion !== latestVersion) {
+        if (isChannelBehind(currentVersion, latestVersion) && !options.force) {
+          logAheadOfChannel(currentVersion, "npm", latestVersion);
+          process.exit(0);
+        }
+
+        if (currentVersion !== latestVersion && !isChannelBehind(currentVersion, latestVersion)) {
           console.log(chalk.yellow(`\n⬆️  Upgrade available: ${currentVersion} → ${latestVersion}`));
         } else if (options.force) {
           console.log(chalk.yellow(`\n🔄 Force upgrade requested (currently ${currentVersion})`));

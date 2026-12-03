@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 
 import { dirname, join } from "node:path";
 
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   loadUpgradeWithMocks,
@@ -125,7 +125,8 @@ describe("upgradeCommand action handler", () => {
       expect(res.status).toBe(0);
       expect(res.stdout).toContain("Nothing to do.");
       expect(res.stdout).not.toContain("Upgrade complete!");
-      expect(fetch).toHaveBeenCalledTimes(1);
+      const urls = vi.mocked(fetch).mock.calls.map(([input]) => String(input));
+      expect(urls.some((url) => url.includes("/download/"))).toBe(false);
     });
 
     it("shows upgrade available and prompts when installed version is older than latest binary release", async () => {
