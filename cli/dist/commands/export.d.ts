@@ -31,5 +31,10 @@ export declare function buildForwardedExportArgs(args: string[], options?: {
  * Returns null for anything that is not render, wrangler or compose, and for --help, which need no project.
  */
 export declare function exportProjectDir(args: string[], cwd?: string): string | null;
+/**
+ * Resolves symlinks in an existing directory, as the exporter does before it searches ancestors, so a link into a
+ * project subdirectory is searched from its real location. A path that does not exist is returned unchanged.
+ */
+export declare function canonicalDir(dir: string): string;
 export declare const exportCommand: Command;
 export {};

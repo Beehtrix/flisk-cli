@@ -152,7 +152,7 @@ async function confirmPrune(
 
 export const projectsCommand = attachNoPositionalHint(addYesOption(new Command("projects")))
   .description(
-    "Show project information and configuration status. Outside a project it lists the Flisk projects running on this machine and exits 0; with --check it exits 1",
+    "Show project information and configuration status. Outside a project it lists the Flisk projects running on this machine and exits 0. --check exits 1 when there is no project or it is incomplete; with --stale it exits 0 when no stale projects are found",
   )
   .alias("info")
   .option("--check", "Check if project is properly configured", false)

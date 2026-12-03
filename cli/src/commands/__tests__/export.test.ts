@@ -1,6 +1,9 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 import { EventEmitter } from "node:events";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -14,8 +17,10 @@ vi.mock("node:child_process", async (importOriginal) => ({
 
 import { createTempProject, npxArgs, runCommandInProcess } from "../../test-support/index.js";
 import { itSelectsPackageRunner } from "../../test-support/runner-selection.js";
+import { findProjectRoot } from "../../utils/paths.js";
 import {
   buildForwardedExportArgs,
+  canonicalDir,
   EXPORT_PACKAGE,
   exportCommand,
   exportInvocation,
@@ -101,6 +106,23 @@ describe("flisk export", () => {
     expect(exportProjectDir(["render", "--help"], "/cwd")).toBeNull();
     expect(exportProjectDir([], "/cwd")).toBeNull();
     expect(exportProjectDir(["bogus"], "/cwd")).toBeNull();
+  });
+
+  it("resolves a symlink to a project subdirectory before looking for the project", () => {
+    const project = realpathSync(createTempProject());
+    const sub = join(project, "services", "api");
+    mkdirSync(sub, { recursive: true });
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), "flisk-export-link-")));
+    const link = join(outside, "api-link");
+    try {
+      symlinkSync(sub, link, "junction");
+      expect(findProjectRoot(link)).toBeNull();
+      expect(findProjectRoot(canonicalDir(link))).toBe(project);
+      const missing = join(outside, "missing");
+      expect(canonicalDir(missing)).toBe(missing);
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
   });
 
   it("passes --dry-run through once", () => {

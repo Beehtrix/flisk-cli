@@ -6,6 +6,7 @@
  * export scope agreed in AGENTS.md, "Local-only by default").
  */
 import { spawn } from "node:child_process";
+import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { stripVTControlCharacters } from "node:util";
@@ -114,6 +115,18 @@ export function exportProjectDir(args, cwd = process.cwd()) {
     }
     return cwd;
 }
+/**
+ * Resolves symlinks in an existing directory, as the exporter does before it searches ancestors, so a link into a
+ * project subdirectory is searched from its real location. A path that does not exist is returned unchanged.
+ */
+export function canonicalDir(dir) {
+    try {
+        return realpathSync(dir);
+    }
+    catch {
+        return dir;
+    }
+}
 export const exportCommand = new Command("export")
     .description("Write render.yaml, wrangler.toml or a standalone docker-compose.yml from service.json; never deploys or calls a cloud API (runs flisk-export)")
     .argument("[args...]", "Passed to flisk-export: render [dir] [--resource <name>] [--out <dir>] [--force] | wrangler [dir] --resource <name> [--route <host>] [--out <dir>] [--allow-non-worker] [--force] | compose [dir] [--out <dir>] [--force] [--check]")
@@ -128,7 +141,7 @@ export const exportCommand = new Command("export")
     // Check for a project first, so an empty directory gets the same message as every other command instead of an
     // exporter error (or its network hint, #179).
     const dir = exportProjectDir(args);
-    if (dir && !findProjectRoot(dir))
+    if (dir && !findProjectRoot(canonicalDir(dir)))
         errorFactories.notInProject().exit();
     process.exitCode = await runExport(buildForwardedExportArgs(args, options));
 });
