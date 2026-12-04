@@ -200,6 +200,25 @@ describe("detectInstallation and detectInstallationForPath", () => {
     });
   });
 
+  it("keeps a source checkout linked into ~/.bun/bin classified as git (#275)", () => {
+    const root = join(tempDir, "flisk-cli");
+    const script = join(root, "cli", "bin", "flisk.js");
+    mkdirSync(dirname(script), { recursive: true });
+    mkdirSync(join(root, ".git"));
+    writeFileSync(script, "#!/usr/bin/env node");
+    const link = join(tempDir, ".bun", "bin", "flisk");
+    mkdirSync(dirname(link), { recursive: true });
+    symlinkSync(script, link);
+    m.findOnPathMock.mockReturnValue(link);
+    const originalArgv1 = process.argv[1];
+    process.argv[1] = link;
+    try {
+      expect(upgrade.detectInstallation()).toEqual({ method: "git", path: realpathSync(root) });
+    } finally {
+      process.argv[1] = originalArgv1 as string;
+    }
+  });
+
   it("treats the running binary in the Cellar as Homebrew, so it is never replaced", () => {
     const execPath = "/opt/homebrew/Cellar/flisk/1.4.44/libexec/flisk";
     const info = upgrade.classifyRunningInstall(execPath, "", "darwin");

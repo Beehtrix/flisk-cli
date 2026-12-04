@@ -120,7 +120,14 @@ function packageManagerForPath(path: string): "npm" | "bun" | null {
 /** @internal Exported for unit tests only; not part of the package API. */
 export function detectInstallation(): InstallInfo {
   const runningPath = process.execPath;
-  const runningInstall = classifyRunningInstall(runningPath, process.argv[1] ?? "");
+  // Resolve links so a checkout linked into ~/.bun/bin is not mistaken for a Bun package install.
+  let scriptPath = process.argv[1] ?? "";
+  try {
+    if (scriptPath) scriptPath = realpathSync(scriptPath);
+  } catch (err: unknown) {
+    logVerbose("Could not resolve the running script path", err);
+  }
+  const runningInstall = classifyRunningInstall(runningPath, scriptPath);
   if (runningInstall) return runningInstall;
   try {
     const fliskPath = findOnPath(executableName());
@@ -787,7 +794,7 @@ export async function upgradeViaBun(): Promise<boolean> {
 }
 
 /** @internal Exported for unit tests only; not part of the package API. */
-export async function upgradeAllInstallations(dryRun: boolean): Promise<boolean> {
+export async function upgradeAllInstallations(dryRun: boolean, force = false): Promise<boolean> {
   const installations = detectAllInstallations();
   if (!installations.length) {
     console.error(chalk.red("Could not find any Flisk installations on PATH."));
@@ -839,7 +846,7 @@ export async function upgradeAllInstallations(dryRun: boolean): Promise<boolean>
       } catch {}
       if (current === latest) {
         console.log(chalk.green(`\n${install.path} is already current (${current}).`));
-      } else if (latest && isChannelBehind(current, latest)) {
+      } else if (!force && latest && isChannelBehind(current, latest)) {
         console.log(
           chalk.green(
             `\n${install.path} (${current}) is newer than the latest release (${latest}).`,
@@ -1238,7 +1245,7 @@ export function createUpgradeCommand(): Command {
             process.exit(0);
           }
         }
-        const success = await upgradeAllInstallations(options.dryRun);
+        const success = await upgradeAllInstallations(options.dryRun, options.force);
         if (!success) process.exit(1);
         return;
       }
