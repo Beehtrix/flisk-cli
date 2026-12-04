@@ -66,3 +66,17 @@ export function describeSkipped(skipped: ProfileSelection["skipped"]): string {
     )
     .join(", ");
 }
+
+/**
+ * The `--json` dry-run fields for profiles (#355): `skipped` lists the services a profile kept out (with the profiles that
+ * would start them) and `profiles` echoes `--profile`. Each is left out when empty, like the other optional fields.
+ */
+export function profileJsonFields(
+  skipped: ProfileSelection["skipped"],
+  activeProfiles: readonly string[] = [],
+): { skipped?: ProfileSelection["skipped"]; profiles?: string[] } {
+  return {
+    ...(skipped.length > 0 ? { skipped } : {}),
+    ...(activeProfiles.length > 0 ? { profiles: [...activeProfiles] } : {}),
+  };
+}

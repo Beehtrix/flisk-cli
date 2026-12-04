@@ -76,7 +76,9 @@ describe("container dry-run JSON and profiles (#355)", () => {
   const dryRun = containerSteps.find((step) => step.name === "dry-run");
 
   function jsonRun(profile?: string[]): { run: UpRun; emit: ReturnType<typeof vi.fn> } {
-    const run = makeRun({ options: { dryRun: true, quiet: true, ...(profile ? { profile } : {}) } });
+    const run = makeRun({
+      options: { dryRun: true, quiet: true, ...(profile ? { profile } : {}) },
+    });
     const emit = vi.fn();
     run.emit = emit;
     run.profileSelection = { kept: [], skipped: [{ name: "my-api", profiles: ["debug"] }] };

@@ -115,6 +115,7 @@ import {
   declaredProfiles,
   describeSkipped,
   type ProfileSelection,
+  profileJsonFields,
 } from "../utils/profiles.js";
 import { findForeignContainerOwners, upOwnerRefusal } from "../utils/project-owner.js";
 import { projectNameAt, recordProjectRoot } from "../utils/project-registry.js";
@@ -1563,6 +1564,8 @@ async function upNativeRun(run: UpRun): Promise<void> {
       dependencies: nativeRun.dependencies,
       stackName: run.stackName ?? dryRunStack,
       only: run.options.only,
+      skipped: nativeProfiles.skipped,
+      profiles: run.options.profile,
       envFilePath,
       dryRun: run.options.dryRun,
       quiet: run.options.quiet,
@@ -2222,6 +2225,7 @@ function containerDryRun(run: UpRun): void {
       ...(run.options.only
         ? { requested: run.options.only, declaredDependencies: run.dependencyNames }
         : {}),
+      ...profileJsonFields(run.profileSelection?.skipped ?? [], run.options.profile),
       ...(run.unknownDependsOn.length > 0 ? { unknownDependsOn: run.unknownDependsOn } : {}),
       ...(run.unknownBackends.length > 0 ? { unknownBackendNames: run.unknownBackends } : {}),
       command: run.dryRunCommand,
