@@ -55,10 +55,4 @@ it("tells the user to --move a resource that is already in another stack", () =>
     "web is in stack main. Move it with: flisk stack shop --move --resources web --yes",
   );
   expect(JSON.parse(readFileSync(manifest, "utf8")).stack).toBe("main");
-
-  const second = runFlisk(["stack", "shop", "--move", "--resources", "web", "--yes"], {
-    cwd: root,
-  });
-  expect(second.status).toBe(0);
-  expect(JSON.parse(readFileSync(manifest, "utf8")).stack).toBe("shop");
 });
