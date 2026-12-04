@@ -169,7 +169,7 @@ function isValidDigest(digest) {
         return /^sha256:[0-9a-f]{64}$/.test(digest);
     if (digest.startsWith("sha512:"))
         return /^sha512:[0-9a-f]{128}$/.test(digest);
-    return /^[A-Za-z][A-Za-z0-9]*(?:[+._-][A-Za-z][A-Za-z0-9]*)*:[A-Za-z0-9=_-]{32,}$/.test(digest);
+    return /^[A-Za-z][A-Za-z0-9]*(?:[+._-][A-Za-z][A-Za-z0-9]*)*:[0-9A-Fa-f]{32,}$/.test(digest);
 }
 function imageReferenceProblem(image) {
     if (!IMAGE_REFERENCE_PATTERN.test(image))
