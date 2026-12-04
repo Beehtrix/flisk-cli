@@ -11,6 +11,7 @@ import {
   resolveAgentDurability,
   resolveAgentRuntime,
 } from "../agent-runtimes/registry.js";
+import type { BackendFrameworkInventoryEntry } from "../backend-frameworks/registry.js";
 import {
   DEFAULT_BACKEND_FRAMEWORK,
   listBackendFrameworks,
@@ -1074,6 +1075,15 @@ export function parseExistingServiceJson(
 }
 
 /**
+ * The backend frameworks `--frameworks` lists for a language. When the language is named, only the frameworks that
+ * language can scaffold are options: the rest would carry a command that builds a Bun service instead (#269).
+ */
+function backendInventory(language: string | undefined): BackendFrameworkInventoryEntry[] {
+  const all = listBackendFrameworks(language);
+  return language === undefined ? all : all.filter((framework) => framework.compatible);
+}
+
+/**
  * Prints the framework inventory for the requested resource type.
  *
  * The default is backend, matching the resource type default. Explicit types keep their
@@ -1103,7 +1113,7 @@ function printFrameworkInventory(
   }
   if (listing.type !== "backend") return;
 
-  const frameworks = listBackendFrameworks(options.language);
+  const frameworks = backendInventory(options.language);
   for (const f of frameworks) {
     // The compatibility cell names the language it is judged against, so it is never a bare
     // "compatible" that could be read against a different language.
@@ -1112,11 +1122,7 @@ function printFrameworkInventory(
       : `incompatible with --language ${listing.language}`;
     console.log(`${f.id}\t${f.label}\t${f.languages.join(", ")}\t${compatibility}\t${f.command}`);
   }
-  if (
-    listing.language &&
-    frameworks.length > 0 &&
-    !frameworks.some((framework) => framework.compatible)
-  ) {
+  if (options.language !== undefined && frameworks.length === 0) {
     console.error(
       `No listed backend framework is compatible with --language ${listing.language}; scaffold it without --framework.`,
     );
@@ -1201,7 +1207,7 @@ export function frameworkInventoryReport(options: {
     : {
         type: "backend",
         language: listing.language ?? null,
-        frameworks: listBackendFrameworks(options.language),
+        frameworks: backendInventory(options.language),
       };
 }
 
@@ -1380,7 +1386,7 @@ export const resourceCommand = addResourceListHint(addYesOption(new Command("res
   )
   .option(
     "--base-path <path>",
-    "Base path for frontend routing (e.g., /storefront). Default is the resource name: web in stack app uses /web. Frontend only.",
+    "Base path for frontend routing (e.g., /storefront). Default is the resource name: web in stack app uses /web. Frontend only",
   )
   .option("--feature <feature...>", "Enable a resource feature (for example: prisma, drizzle)")
   .option("--runtime <id>", "Agent runtime (for agent only): custom (default)")
@@ -1928,7 +1934,10 @@ export const resourceCommand = addResourceListHint(addYesOption(new Command("res
 
       // Compare what registration would write (a preset is a bring-your-own container whatever --type named it), not the
       // raw --type, so `--type database --framework redis` over a Redis manifest is no conflict.
-      const hasTypeConflict = existingAppType !== undefined && resourceType !== existingAppType;
+      // A --type the user did not type is only the default (backend), so it never conflicts: registering `flisk resource
+      // <name>` over an existing migrator, library or sdk adopts the manifest's type.
+      const hasTypeConflict =
+        isTypeExplicit && existingAppType !== undefined && resourceType !== existingAppType;
       const existingRegistrationPort =
         typeof existingRegistrationManifest?.port === "number" &&
         Number.isInteger(existingRegistrationManifest.port) &&

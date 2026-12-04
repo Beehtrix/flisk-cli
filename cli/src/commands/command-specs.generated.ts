@@ -1113,7 +1113,7 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
       {
         flags: "--base-path <path>",
         description:
-          "Base path for frontend routing (e.g., /storefront). Default is the resource name: web in stack app uses /web. Frontend only.",
+          "Base path for frontend routing (e.g., /storefront). Default is the resource name: web in stack app uses /web. Frontend only",
       },
       {
         flags: "--feature <feature...>",
@@ -1782,7 +1782,7 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
   {
     name: "version",
     path: ["version"],
-    description: "Display version number",
+    description: "Show the version number",
     aliases: ["v"],
     hidden: false,
     hasAction: true,
