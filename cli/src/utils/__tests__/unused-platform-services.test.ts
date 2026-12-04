@@ -226,6 +226,30 @@ describe("platform services follow the resources (#2963)", () => {
     expect(frontendDatabase?.reason).toContain("no database resource and no dependsOn postgres");
   });
 
+  it("reports the router and PostgreSQL as off when every service is a local process (#356)", () => {
+    const resources = ["a", "b", "c"].map((name) =>
+      makeResource(name, "backend", { command: "node server.mjs" }),
+    );
+    const root = project({ a: { appType: "backend", command: "node server.mjs" } });
+    const [gateway, database] = describePlatformServices(root, resources);
+    expect(gateway).toMatchObject({ capability: "gateway", isEnabled: false, users: [] });
+    expect(gateway?.reason).toBe("off (local processes: use each service's localhost URL)");
+    expect(database).toMatchObject({ capability: "database", isEnabled: false, users: [] });
+    expect(database?.reason).toBe("off (no database resource)");
+  });
+
+  it("keeps PostgreSQL on for a local-process project that depends on postgres (#356)", () => {
+    const resources = [
+      makeResource("api", "backend", { command: "node server.mjs", dependsOn: ["postgres"] }),
+    ];
+    const root = project({
+      api: { appType: "backend", command: "node server.mjs", dependsOn: ["postgres"] },
+    });
+    const [gateway, database] = describePlatformServices(root, resources);
+    expect(gateway?.isEnabled).toBe(false);
+    expect(database).toMatchObject({ isEnabled: true, users: ["api"] });
+  });
+
   it("evaluatePlatformServiceNeeds lists the users", () => {
     const needs = evaluatePlatformServiceNeeds([
       makeResource("web", "bring-your-own"),
