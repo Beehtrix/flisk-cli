@@ -1251,12 +1251,19 @@ function registrationReport(
         : type === "frontend"
           ? DEFAULT_FRONTEND_FRAMEWORK
           : null;
+  const { basePath: _requestedBasePath, ...rest } = report;
+  // The manifest holds the effective prefix: a preserved one, an override, or none after --base-path "".
+  const basePath =
+    type === "frontend" && typeof manifest.basePath === "string" && manifest.basePath
+      ? manifest.basePath
+      : undefined;
   return {
-    ...report,
+    ...rest,
     type,
     language,
     framework,
     port: typeof manifest.port === "number" && manifest.port > 0 ? manifest.port : null,
+    ...(basePath ? { basePath } : {}),
   };
 }
 
