@@ -7,7 +7,7 @@
  */
 import { type SpawnOptions, spawn } from "node:child_process";
 import { realpathSync } from "node:fs";
-import { resolve } from "node:path";
+import { isAbsolute, resolve, sep } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { stripVTControlCharacters } from "node:util";
 import { Command } from "commander";
@@ -142,9 +142,20 @@ export function exportProjectDir(args: string[], cwd: string = process.cwd()): s
   for (let i = 0; i < rest.length; i++) {
     const arg = rest[i] as string;
     if (EXPORT_VALUE_OPTIONS.has(arg)) i++;
-    else if (!arg.startsWith("-")) return resolve(cwd, arg);
+    else if (!arg.startsWith("-")) return projectDirArg(cwd, arg);
   }
   return cwd;
+}
+
+/**
+ * The `[dir]` argument as the exporter reads it: symlinks are followed before a `..` is applied, so `link/..` is
+ * the real parent of what the link points to, not the parent of the link. Lexical `resolve` is the fallback for a
+ * path that does not exist.
+ */
+function projectDirArg(cwd: string, arg: string): string {
+  const joined = isAbsolute(arg) ? arg : `${cwd}${sep}${arg}`;
+  const real = canonicalDir(joined);
+  return real === joined ? resolve(joined) : real;
 }
 
 /**
@@ -153,7 +164,8 @@ export function exportProjectDir(args: string[], cwd: string = process.cwd()): s
  */
 export function canonicalDir(dir: string): string {
   try {
-    return realpathSync(dir);
+    // .native asks the OS, which applies a `..` after following a link; the JS realpathSync collapses it first.
+    return realpathSync.native(dir);
   } catch {
     return dir;
   }

@@ -3,7 +3,7 @@
 import { EventEmitter } from "node:events";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -120,6 +120,24 @@ describe("flisk export", () => {
       expect(findProjectRoot(canonicalDir(link))).toBe(project);
       const missing = join(outside, "missing");
       expect(canonicalDir(missing)).toBe(missing);
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("follows a symlink before applying a `..` in the project directory argument", () => {
+    const project = realpathSync(createTempProject());
+    const sub = join(project, "services", "api");
+    mkdirSync(sub, { recursive: true });
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), "flisk-export-dotdot-")));
+    const link = join(outside, "api-link");
+    try {
+      symlinkSync(sub, link, "junction");
+      const dir = exportProjectDir(["render", `${link}${sep}..`], outside);
+      expect(dir).toBe(join(project, "services"));
+      expect(findProjectRoot(canonicalDir(dir as string))).toBe(project);
+      const relative = exportProjectDir(["render", `api-link${sep}..`], outside);
+      expect(relative).toBe(join(project, "services"));
     } finally {
       rmSync(outside, { recursive: true, force: true });
     }
