@@ -123,7 +123,17 @@ describe("bring-your-own resource type", () => {
   });
 
   it("refuses an invalid --image with exit 1 and writes nothing", async () => {
-    const invalid = ["has space", "UPPER/Img:Tag", "redis:", "-rf", "http://x/y", "@sha"];
+    const invalid = [
+      "has space",
+      "UPPER/Img:Tag",
+      "localhost:abc/team/app:v1",
+      "acme/app@sha256:0123456789abcdef",
+      `redis@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef@junk`,
+      "redis:",
+      "-rf",
+      "http://x/y",
+      "@sha",
+    ];
     const errors: string[] = [];
     const error = vi.spyOn(console, "error").mockImplementation((...parts: unknown[]) => {
       errors.push(parts.map(String).join(" "));
@@ -150,7 +160,9 @@ describe("bring-your-own resource type", () => {
       "redis:7-alpine",
       "ghcr.io/acme/app:1.0",
       "localhost:5000/team/app:v1",
-      "acme/app@sha256:0123456789abcdef",
+      "acme/app@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "REGISTRY/team/app:v1",
+      "MyRegistry:5000/app",
       "postgres:${POSTGRES_VERSION:-18}-alpine",
     ]) {
       const resourcePath = await createByo(["--image", image]);

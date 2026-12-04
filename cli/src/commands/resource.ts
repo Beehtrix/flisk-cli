@@ -291,6 +291,16 @@ export function assertImageReference(image: string): void {
   ]);
 }
 
+const REGISTRY_HOST_PATTERN =
+  /^(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*)(?::[0-9]+)?$/;
+
+/** sha256 and sha512 have a fixed length of lowercase hex; any other algorithm uses the generic Docker digest grammar. */
+function isValidDigest(digest: string): boolean {
+  if (digest.startsWith("sha256:")) return /^sha256:[0-9a-f]{64}$/.test(digest);
+  if (digest.startsWith("sha512:")) return /^sha512:[0-9a-f]{128}$/.test(digest);
+  return /^[A-Za-z][A-Za-z0-9]*(?:[+._-][A-Za-z][A-Za-z0-9]*)*:[A-Za-z0-9=_-]{32,}$/.test(digest);
+}
+
 function imageReferenceProblem(image: string): string | undefined {
   if (!IMAGE_REFERENCE_PATTERN.test(image))
     return "It has spaces, line breaks or other characters a reference cannot contain";
@@ -299,9 +309,11 @@ function imageReferenceProblem(image: string): string | undefined {
     return "It must start with a registry or repository name";
   if (image.includes("://"))
     return "Drop the URL scheme (use ghcr.io/acme/app, not https://ghcr.io/acme/app)";
-  const [namePart, digest] = image.split("@", 2);
-  if (digest !== undefined && !/^[A-Za-z][A-Za-z0-9_+.-]*:[0-9A-Fa-f]{2,}$/.test(digest)) {
-    return "The digest after @ must look like sha256:<hex>";
+  const parts = image.split("@");
+  if (parts.length > 2) return "Only one @digest suffix is allowed";
+  const [namePart, digest] = parts as [string, string | undefined];
+  if (digest !== undefined && !isValidDigest(digest)) {
+    return "The digest after @ must look like sha256:<64 hex digits>";
   }
   const lastSlash = namePart.lastIndexOf("/");
   const colon = namePart.indexOf(":", lastSlash + 1);
@@ -311,7 +323,11 @@ function imageReferenceProblem(image: string): string | undefined {
   }
   const segments = repository.split("/");
   const first = segments[0] ?? "";
-  const hasRegistry = segments.length > 1 && /[.:]|^localhost$/.test(first);
+  // Like Docker: a first component with '.', ':', uppercase letters or the name `localhost` is a registry host.
+  const hasRegistry = segments.length > 1 && /[.:A-Z]|^localhost$/.test(first);
+  if (hasRegistry && !REGISTRY_HOST_PATTERN.test(first)) {
+    return "The registry host must be a hostname with an optional numeric :port";
+  }
   const path = hasRegistry ? segments.slice(1) : segments;
   if (path.some((part) => !/^[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*$/.test(part))) {
     return "The repository name must be lowercase letters and digits, separated by '.', '_' or '-'";
