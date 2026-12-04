@@ -4,6 +4,11 @@
  */
 export declare const BASE_PATH_PATTERN: RegExp;
 /**
+ * An `image` value: characters of a Docker reference or Compose variables. `flisk resource --image` checks the same pattern, so a
+ * resource it creates is never reported invalid by `flisk config verify`.
+ */
+export declare const IMAGE_REFERENCE_PATTERN: RegExp;
+/**
  * Errors for generated-output fields whose values could change the generated YAML. The value itself is not echoed, because it may
  * contain the newline that makes it dangerous.
  */

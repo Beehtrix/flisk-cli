@@ -32,6 +32,12 @@ export declare function assertInfraPresetOptions(framework: InfraFramework, opti
     image?: string;
 }): void;
 /**
+ * `--image` of a bring-your-own or inference resource: the check of `flisk config verify`, plus the Docker rules it leaves to
+ * `docker pull`: no leading `-` or `@`, no URL scheme, no empty tag and a lowercase repository path. A value with a Compose
+ * variable (`${NAME}`) is only checked against the pattern, because the variable fills in the rest.
+ */
+export declare function assertImageReference(image: string): void;
+/**
  * `--framework` for `--type database` (postgres, or an infrastructure framework) and the preset types (`queue`, `storage`):
  * a wrong id gets the type that offers it, because the ids of the types are disjoint.
  */

@@ -149,7 +149,7 @@ describe("bring-your-own resource type", () => {
       "redis",
       "redis:7-alpine",
       "ghcr.io/acme/app:1.0",
-      "localhost:5000/Team/app:v1",
+      "localhost:5000/team/app:v1",
       "acme/app@sha256:0123456789abcdef",
       "postgres:${POSTGRES_VERSION:-18}-alpine",
     ]) {
