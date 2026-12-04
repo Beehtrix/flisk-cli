@@ -10,6 +10,11 @@ import { hasLineBreakOrControl } from "./service-manifest-shared.js";
  */
 export const BASE_PATH_PATTERN = /^\/[a-z0-9/-]*$/;
 /**
+ * An `image` value: characters of a Docker reference or Compose variables. `flisk resource --image` checks the same pattern, so a
+ * resource it creates is never reported invalid by `flisk config verify`.
+ */
+export const IMAGE_REFERENCE_PATTERN = /^(?:[A-Za-z0-9._/:@-]|\$\{[A-Za-z_][A-Za-z0-9_]*(?::?-[A-Za-z0-9._/:@-]+|:?\?[A-Za-z0-9 !#%&()*+,./:;<=>?@[\]^_|~-]*)?\})+$/;
+/**
  * String fields written into the generated Docker Compose, Traefik and NATS config as they are. A newline or YAML syntax in one of
  * them adds keys to the generated service (GHSA-phgf-pww4-7jxc), so each must match its pattern. Empty values are treated as unset.
  * `tilt up` reads service.json without this CLI, so engine/topologies/tilt/manifest/parser.star enforces the same rules.
@@ -51,7 +56,7 @@ const GENERATED_STRING_FIELDS = [
         // Mirrors image_reference_ok in engine/.../tilt/manifest/parser.star.
         // `${NAME:?message}` / `${NAME?message}` stop Compose with the message when NAME is unset (any-sync's garage image).
         // The message is printable ASCII without quotes, backslash, braces, `$` or backtick (IMAGE_MESSAGE_CHARS in parser.star).
-        pattern: /^(?:[A-Za-z0-9._/:@-]|\$\{[A-Za-z_][A-Za-z0-9_]*(?::?-[A-Za-z0-9._/:@-]+|:?\?[A-Za-z0-9 !#%&()*+,./:;<=>?@[\]^_|~-]*)?\})+$/,
+        pattern: IMAGE_REFERENCE_PATTERN,
         expected: "an image reference such as ghcr.io/acme/app:1.0, with variables written as ${NAME}, ${NAME:-default}, ${NAME-default} or ${NAME:?message}",
     },
     { path: ["basePath"], pattern: BASE_PATH_PATTERN, expected: "a path such as /storefront" },

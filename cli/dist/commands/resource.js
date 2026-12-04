@@ -34,6 +34,7 @@ import { applyLocalScaffold, isLocalScaffoldType, LOCAL_SCAFFOLD_TYPE_LIST, loca
 import { ResourceFilePlan } from "../utils/resource-plan.js";
 import { findPortOwner, reserveResourcePort, resourcePortReservation, } from "../utils/resource-port-reservation.js";
 import { BASE_PATH_PATTERN, healthCheckPathOf, isHealthCheckDisabled, SERVICE_MANIFEST_SCHEMA_URL, SERVICE_MANIFEST_SCHEMA_VERSION, } from "../utils/service-manifest.js";
+import { IMAGE_REFERENCE_PATTERN } from "../utils/service-manifest-generated-fields.js";
 import { discoverResources } from "../utils/services.js";
 import { suggestClosest } from "../utils/suggestions.js";
 import { trimChars, trimEndChars, trimStartChars } from "../utils/trim-chars.js";
@@ -146,6 +147,64 @@ export function assertInfraPresetOptions(framework, options) {
             "Pass one image reference without spaces or line breaks",
         ]);
     }
+}
+/**
+ * `--image` of a bring-your-own or inference resource: the check of `flisk config verify`, plus the Docker rules it leaves to
+ * `docker pull`: no leading `-` or `@`, no URL scheme, no empty tag and a lowercase repository path. A value with a Compose
+ * variable (`${NAME}`) is only checked against the pattern, because the variable fills in the rest.
+ */
+export function assertImageReference(image) {
+    const problem = imageReferenceProblem(image);
+    if (problem === undefined)
+        return;
+    throw new FliskError("--image must be an image reference such as ghcr.io/acme/app:1.0.", [
+        problem,
+        "Pass one image reference: [registry/]name[:tag][@sha256:digest]",
+    ]);
+}
+const REGISTRY_HOST_PATTERN = /^(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*)(?::[0-9]+)?$/;
+/** sha256 and sha512 have a fixed length of lowercase hex; any other algorithm uses the generic Docker digest grammar. */
+function isValidDigest(digest) {
+    if (digest.startsWith("sha256:"))
+        return /^sha256:[0-9a-f]{64}$/.test(digest);
+    if (digest.startsWith("sha512:"))
+        return /^sha512:[0-9a-f]{128}$/.test(digest);
+    return /^[A-Za-z][A-Za-z0-9]*(?:[+._-][A-Za-z][A-Za-z0-9]*)*:[0-9A-Fa-f]{32,}$/.test(digest);
+}
+function imageReferenceProblem(image) {
+    if (!IMAGE_REFERENCE_PATTERN.test(image))
+        return "It has spaces, line breaks or other characters a reference cannot contain";
+    if (image.includes("${"))
+        return undefined;
+    if (image.startsWith("-") || image.startsWith("@"))
+        return "It must start with a registry or repository name";
+    if (image.includes("://"))
+        return "Drop the URL scheme (use ghcr.io/acme/app, not https://ghcr.io/acme/app)";
+    const parts = image.split("@");
+    if (parts.length > 2)
+        return "Only one @digest suffix is allowed";
+    const [namePart, digest] = parts;
+    if (digest !== undefined && !isValidDigest(digest)) {
+        return "The digest after @ must look like sha256:<64 hex digits>";
+    }
+    const lastSlash = namePart.lastIndexOf("/");
+    const colon = namePart.indexOf(":", lastSlash + 1);
+    const repository = colon === -1 ? namePart : namePart.slice(0, colon);
+    if (colon !== -1 && !/^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/.test(namePart.slice(colon + 1))) {
+        return "The tag after ':' is empty or not valid";
+    }
+    const segments = repository.split("/");
+    const first = segments[0] ?? "";
+    // Like Docker: a first component with '.', ':', uppercase letters or the name `localhost` is a registry host.
+    const hasRegistry = segments.length > 1 && /[.:A-Z]|^localhost$/.test(first);
+    if (hasRegistry && !REGISTRY_HOST_PATTERN.test(first)) {
+        return "The registry host must be a hostname with an optional numeric :port";
+    }
+    const path = hasRegistry ? segments.slice(1) : segments;
+    if (path.some((part) => !/^[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*$/.test(part))) {
+        return "The repository name must be lowercase letters and digits, separated by '.', '_' or '-'";
+    }
+    return undefined;
 }
 /**
  * `--framework` for `--type database` (postgres, or an infrastructure framework) and the preset types (`queue`, `storage`):
@@ -1502,6 +1561,8 @@ export const resourceCommand = addResourceListHint(addYesOption(new Command("res
         }
         if (infraPreset)
             assertInfraPresetOptions(infraPreset, options);
+        else if (options.image !== undefined)
+            assertImageReference(options.image);
         // A conflicting type must not allocate a port the existing manifest never had (a portless sdk or database).
         let assignedPort = preserveExistingPort
             ? existingRegistrationPort
