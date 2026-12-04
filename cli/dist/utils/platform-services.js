@@ -15,12 +15,42 @@ function wantsSharedPostgres(resource, databaseNames) {
     return dependsOnOf(resource.config).some((name) => POSTGRES_NAMES.includes(name) || databaseNames.includes(name));
 }
 /**
+ * `flisk up` runs a local-process project without Compose, Tilt or the gateway (#356): services answer on their own
+ * localhost port, so nothing needs the router. The shared PostgreSQL is only used by a `database` resource, a
+ * `database-management` feature or a `dependsOn` of postgres, the same rule as {@link needsDatabaseKeys}.
+ */
+function evaluateNativeNeeds(resources) {
+    const databaseNames = resources
+        .filter((resource) => resource.config?.appType === "database")
+        .map((resource) => resource.name);
+    const users = resources
+        .filter((resource) => databaseNames.includes(resource.name) || wantsSharedPostgres(resource, databaseNames))
+        .map((resource) => resource.name)
+        .sort(byCodeUnit);
+    return {
+        gateway: {
+            isNeeded: false,
+            users: [],
+            reason: "local processes: use each service's localhost URL",
+        },
+        database: {
+            isNeeded: users.length > 0,
+            users,
+            reason: users.length > 0
+                ? `used by ${users.length} ${users.length === 1 ? "resource" : "resources"}`
+                : "no database resource",
+        },
+    };
+}
+/**
  * What the resources need. Backends, workers, agents, migrators and MCP servers use the shared PostgreSQL. A frontend is
  * a gateway user but not a database user unless it opts in through `database-management` in `featuresEnabled` or a
  * `dependsOn` of `postgres`/`database-management`/a `database` resource. Bring-your-own resources are only gateway users
  * when routed.
  */
 export function evaluatePlatformServiceNeeds(resources) {
+    if (isNativeProject(resources))
+        return evaluateNativeNeeds(resources);
     // A `database` resource only names the shared Postgres: it has no route and nothing else to start.
     const others = resources
         .filter((resource) => !isBringYourOwn(resource) && resource.config?.appType !== "database")

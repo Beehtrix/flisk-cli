@@ -215,6 +215,8 @@ export function describePlatformServices(projectRoot, resources, options) {
             reason = "off: turned off by a flag";
         else if (declared[capability] === true)
             reason = `on: ${setting} is true`;
+        else if (!isEnabled && isNativeProject(resources))
+            reason = `off (${needs[capability].reason})`;
         else if (!isEnabled)
             reason = `off: ${needs[capability].reason}`;
         else if (resources.length === 0)
