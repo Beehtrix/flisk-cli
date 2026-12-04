@@ -205,6 +205,10 @@ flisk resource my-api --type backend --stack api --dry-run --yes
 flisk resource my-api --type backend --stack api --dry-run --json
 ```
 
+In `--json` output, `data.resource.action` is `created` or `registered` for a run that wrote files and
+`would-create` for a `--dry-run` that would create the resource. A frontend created with `--base-path`
+also reports `data.resource.basePath` (and the human output prints a `Route:` line).
+
 `--yes` skips resource creation prompts and requires an explicit resource name. A new project uses the
 `main` stack, an existing single-stack project reuses that stack, and a project with multiple stacks
 must pass `--stack`. Scripts must use `--yes` or `--json`; piping prompt answers alone is not supported.

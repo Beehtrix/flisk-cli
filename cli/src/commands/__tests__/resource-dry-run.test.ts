@@ -26,6 +26,11 @@ function snapshot(root: string, prefix = ""): Record<string, string> {
   return result;
 }
 
+/** A preview reports `would-create` where the real run reports `created`; every other field must match. */
+function appliedResource(resource: { action: string }) {
+  return resource.action === "would-create" ? { ...resource, action: "created" } : resource;
+}
+
 function runResourceCommand(root: string, args: string[], dryRun = true) {
   const result = runFlisk(
     ["resource", "sample", "--stack", "shop", "--json", ...args, ...(dryRun ? ["--dry-run"] : [])],
@@ -79,7 +84,7 @@ describe("resource scaffolding preview", () => {
       expect(runResourceCommand(root, args)).toEqual(preview);
       expect(snapshot(root)).toEqual(before);
       const applied = runResourceCommand(root, args, false);
-      expect(applied).toEqual(preview.resource);
+      expect(applied).toEqual(appliedResource(preview.resource));
       const added = Object.keys(snapshot(root)).filter(
         (path) => !(path in before) && !path.endsWith("/"),
       );
@@ -446,7 +451,7 @@ describe("resource scaffolding preview", () => {
     expect(preview.resource).toMatchObject(expected);
     expect(snapshot(root)).toEqual(before);
     const applied = runResourceCommand(root, ["--path", "existing", ...args], false);
-    expect(applied).toEqual(preview.resource);
+    expect(applied).toEqual(appliedResource(preview.resource));
     expect(JSON.parse(readFileSync(join(root, "existing/service.json"), "utf8"))).toMatchObject(
       manifest,
     );
@@ -608,8 +613,8 @@ describe("resource preview of a frontend base path (#273)", () => {
   it("keeps action created and reports the base path for the real run", () => {
     const root = createTempProject();
     const result = runResourceCommand(root, frontendArgs, false);
-    expect(result.resource.action).toBe("created");
-    expect(result.resource.basePath).toBe("/shop");
+    expect(result.action).toBe("created");
+    expect(result.basePath).toBe("/shop");
   });
 
   it("omits basePath for a frontend without --base-path and for other types", () => {
