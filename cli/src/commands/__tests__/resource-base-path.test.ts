@@ -387,6 +387,33 @@ describe("--base-path validation", () => {
         expect(readBasePath(serviceJson)).toBe("/shop");
       });
 
+      it("does not treat --local as proof an existing container frontend is native", async () => {
+        await createFrontend("web", "/shop");
+        const { serviceJsonPath } = writeExistingManifest("services/shop/other", {
+          appName: "other",
+          appType: "frontend",
+          stack: "shop",
+          port: 3002,
+          basePath: "/other",
+        });
+        const { exitCode, errorText } = await runFreshResource([
+          "other",
+          "--type",
+          "frontend",
+          "--stack",
+          "shop",
+          "--path",
+          "services/shop/other",
+          "--local",
+          "--base-path",
+          "/shop",
+          "--yes",
+        ]);
+        expect(exitCode).toBe(1);
+        expect(errorText).toContain("--base-path /shop is already used by web");
+        expect(readBasePath(serviceJsonPath)).toBe("/other");
+      });
+
       it("accepts re-registering a frontend under a new name with its own base path", async () => {
         const { serviceJsonPath } = writeExistingManifest("services/shop/old-web", {
           appName: "old-web",

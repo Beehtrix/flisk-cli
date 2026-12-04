@@ -1429,11 +1429,14 @@ export const resourceCommand = addResourceListHint(addYesOption(new Command("res
         const registersExistingManifest = shouldRegisterExisting && hasServiceJson;
         const existingIsNative = allResources.some((existing) => resolve(existing.path) === fullPath && isNativeService(existing));
         const effectiveBasePath = basePath ?? (registersExistingManifest ? undefined : `/${resourceName}`);
-        if (resourceType === "frontend" &&
+        // --local only proves a local process for a new scaffold. A re-registered manifest keeps its own type, so a container
+        // frontend registered with --local still takes its route on the shared router.
+        const takesSharedRoute = resourceType === "frontend" &&
             earlyAppType === "frontend" &&
             effectiveBasePath !== undefined &&
-            !options.local &&
-            !existingIsNative) {
+            !(options.local && !registersExistingManifest) &&
+            !existingIsNative;
+        if (takesSharedRoute) {
             assertBasePathAvailable(projectRoot, effectiveBasePath, resourceName, fullPath, allResources);
         }
         // Re-registering a resource sees its own port in `allResources`, which would move it to the next free port on every
@@ -1701,6 +1704,14 @@ export const resourceCommand = addResourceListHint(addYesOption(new Command("res
                 : "\nCreate resource?"));
         if (!confirmed)
             return { data: null };
+        // Another command may have claimed the route while the prompt was open. Recheck against fresh discovery; this narrows
+        // the window but is not atomic with the manifest write.
+        if (takesSharedRoute &&
+            effectiveBasePath !== undefined &&
+            !(options.dryRun || assumeYes || (hasAllInputs && !process.stdin.isTTY))) {
+            clearDiscoveryCache();
+            assertBasePathAvailable(projectRoot, effectiveBasePath, resourceName, fullPath, discoverResources());
+        }
         if (updatedServiceJson) {
             const fresh = readExistingManifest(projectRoot, finalResourcePath)?.config;
             if (!fresh)
