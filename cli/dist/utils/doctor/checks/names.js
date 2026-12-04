@@ -51,7 +51,7 @@ export function checkDuplicateBasePaths(projectRoot = findProjectRoot() ?? proce
     }
     const lines = duplicates.map(([route, items]) => `${route}: ${items
         .map((r) => r.name)
-        .sort()
+        .sort((a, b) => a.localeCompare(b))
         .join(", ")}`);
     return {
         name: "Duplicate frontend base paths",

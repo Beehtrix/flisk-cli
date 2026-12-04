@@ -10,7 +10,10 @@ export const CATCH_ALL_BASE_PATH = "/";
 
 /** `/shop/` and `/shop` are one route; `/` stays `/`. */
 export function normalizeBasePath(value: string): string {
-  const trimmed = value.replace(/\/+$/, "");
+  // Trim the trailing slashes without a regex: `/\/+$/` is flagged for super-linear backtracking.
+  let end = value.length;
+  while (end > 0 && value[end - 1] === "/") end--;
+  const trimmed = value.slice(0, end);
   return trimmed === "" ? CATCH_ALL_BASE_PATH : trimmed;
 }
 

@@ -27,6 +27,25 @@ const verifyProject = (name: string) => ({
 const runVerify = (projectRoot: string) =>
   runFlisk(["config", "verify", "--json"], { cwd: projectRoot });
 
+/** A project whose shop stack holds the given frontends, keyed by resource name. */
+const projectWithFrontends = (
+  name: string,
+  frontends: Record<string, { port: number; basePath: string }>,
+): string => {
+  const manifest = { appType: "frontend", type: "frontend", dependsOn: [] };
+  return createTempProject({
+    projectJson: verifyProject(name),
+    stacks: {
+      shop: Object.fromEntries(
+        Object.entries(frontends).map(([key, frontend]) => [
+          key,
+          { ...manifest, appName: key, ...frontend },
+        ]),
+      ),
+    },
+  });
+};
+
 // Each case spawns the built CLI. Under the parallel suite and a loaded machine that exceeds 20-30s, so the budget is 120s.
 describe("flisk config verify --json", () => {
   it("prints one JSON report and exits 1 for drift without Commander diagnostics", () => {
@@ -195,15 +214,9 @@ describe("flisk config verify --json", () => {
   }, 120_000);
 
   it("reports two frontends on one base path in a hand-edited project (#272)", () => {
-    const frontend = { appType: "frontend", type: "frontend", dependsOn: [] };
-    const projectRoot = createTempProject({
-      projectJson: verifyProject("verify-base-paths"),
-      stacks: {
-        shop: {
-          web: { ...frontend, port: 3000, appName: "web", basePath: "/shop" },
-          web4: { ...frontend, port: 3001, appName: "web4", basePath: "/shop/" },
-        },
-      },
+    const projectRoot = projectWithFrontends("verify-base-paths", {
+      web: { port: 3000, basePath: "/shop" },
+      web4: { port: 3001, basePath: "/shop/" },
     });
 
     const result = runVerify(projectRoot);
@@ -217,15 +230,9 @@ describe("flisk config verify --json", () => {
   }, 120_000);
 
   it("warns, without failing, about a catch-all / next to other frontends (#272)", () => {
-    const frontend = { appType: "frontend", type: "frontend", dependsOn: [] };
-    const projectRoot = createTempProject({
-      projectJson: verifyProject("verify-catch-all"),
-      stacks: {
-        shop: {
-          web: { ...frontend, port: 3000, appName: "web", basePath: "/shop" },
-          web2: { ...frontend, port: 3001, appName: "web2", basePath: "/" },
-        },
-      },
+    const projectRoot = projectWithFrontends("verify-catch-all", {
+      web: { port: 3000, basePath: "/shop" },
+      web2: { port: 3001, basePath: "/" },
     });
 
     const report = parseEnvelope(runVerify(projectRoot).stdout);

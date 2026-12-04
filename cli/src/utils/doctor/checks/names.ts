@@ -68,7 +68,7 @@ export function checkDuplicateBasePaths(
     ([route, items]) =>
       `${route}: ${items
         .map((r) => r.name)
-        .sort()
+        .sort((a, b) => a.localeCompare(b))
         .join(", ")}`,
   );
   return {
