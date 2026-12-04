@@ -290,12 +290,7 @@ describe("--base-path validation", () => {
 
       it("refuses a base path another frontend already uses, names it, and suggests a free one", async () => {
         await createFrontend("web", "/shop/");
-        const { exitCode, errorText } = await runFrontend(
-          "web4",
-          "--base-path",
-          "/shop",
-          "--yes",
-        );
+        const { exitCode, errorText } = await runFrontend("web4", "--base-path", "/shop", "--yes");
         expect(exitCode).toBe(1);
         expect(errorText).toContain("--base-path /shop is already used by web (services/shop/web)");
         expect(errorText).toContain("Try --base-path /shop-2");
