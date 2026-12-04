@@ -342,6 +342,38 @@ describe("runNativeUp dry run", () => {
     expect(runtime.supervisorArgs).toHaveLength(0);
   });
 
+  it("reports the services a profile left out and the requested profiles (#355)", async () => {
+    const emit = vi.fn();
+    await runNativeUp({
+      projectRoot: createTempDir(),
+      selected: [api, web],
+      dependencies: [],
+      skipped: [{ name: "admin", profiles: ["debug"] }],
+      profiles: ["other"],
+      dryRun: true,
+      emit,
+      exit: throwingExit,
+    });
+    expect(emit.mock.calls[0][0]).toMatchObject({
+      skipped: [{ name: "admin", profiles: ["debug"] }],
+      profiles: ["other"],
+    });
+  });
+
+  it("leaves skipped and profiles out when no profile applies (#355)", async () => {
+    const emit = vi.fn();
+    await runNativeUp({
+      projectRoot: createTempDir(),
+      selected: [api, web],
+      dependencies: [],
+      dryRun: true,
+      emit,
+      exit: throwingExit,
+    });
+    expect(emit.mock.calls[0][0]).not.toHaveProperty("skipped");
+    expect(emit.mock.calls[0][0]).not.toHaveProperty("profiles");
+  });
+
   it("describes a --only selection with its dependencies", async () => {
     const emit = vi.fn();
     await runNativeUp({

@@ -72,6 +72,38 @@ describe("container startup dry-run command", () => {
   });
 });
 
+describe("container dry-run JSON and profiles (#355)", () => {
+  const dryRun = containerSteps.find((step) => step.name === "dry-run");
+
+  function jsonRun(profile?: string[]): { run: UpRun; emit: ReturnType<typeof vi.fn> } {
+    const run = makeRun({ options: { dryRun: true, quiet: true, ...(profile ? { profile } : {}) } });
+    const emit = vi.fn();
+    run.emit = emit;
+    run.profileSelection = { kept: [], skipped: [{ name: "my-api", profiles: ["debug"] }] };
+    return { run, emit };
+  }
+
+  it("reports the services a profile left out", async () => {
+    if (!dryRun) throw new Error("Expected the dry-run step");
+    const { run, emit } = jsonRun();
+    await dryRun.run(run);
+    expect(emit).toHaveBeenCalledWith(
+      expect.objectContaining({ skipped: [{ name: "my-api", profiles: ["debug"] }] }),
+    );
+    expect(emit.mock.calls[0]?.[0]).not.toHaveProperty("profiles");
+  });
+
+  it("reports the requested profiles, and omits skipped when nothing was left out", async () => {
+    if (!dryRun) throw new Error("Expected the dry-run step");
+    const { run, emit } = jsonRun(["debug"]);
+    run.profileSelection = { kept: [], skipped: [] };
+    await dryRun.run(run);
+    const data = emit.mock.calls[0]?.[0];
+    expect(data).toMatchObject({ profiles: ["debug"] });
+    expect(data).not.toHaveProperty("skipped");
+  });
+});
+
 /** A step that records its name when it runs; the runner's ordering is the assertion. */
 function recorder(
   calls: string[],
