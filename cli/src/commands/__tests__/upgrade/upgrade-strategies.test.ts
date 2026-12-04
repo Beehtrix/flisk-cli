@@ -371,14 +371,23 @@ describe("upgradeAllInstallations", () => {
       if (args?.[0] === "version") return "1.4.78\n";
       return "";
     });
+    m.sigstoreVerifyMock.mockReset();
+    m.sigstoreVerifyMock.mockResolvedValue({ identity: { subjectAlternativeName: SIGNER } });
+    const sumsText = `${sha256("fake-bin")}  flisk-darwin-arm64\n${sha256("fake-engine")}  flisk-cli-engine.tar.gz`;
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue({ ok: true, json: async () => ({ tag_name: "v1.4.75" }) }),
+      createGitHubReleaseFetch({
+        tag: "v1.4.75",
+        sumsText,
+        includeChecksumsArrayBuffer: true,
+        includeSigstoreMetadata: true,
+      }),
     );
 
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     try {
-      await upgrade.upgradeAllInstallations(false, true);
+      const ok = await upgrade.upgradeAllInstallations(false, true);
+      expect(ok).toBe(true);
       const text = logSpy.mock.calls.flat().join(" ");
       expect(text).not.toContain("is newer than the latest release");
       expect(text).toContain("Updating");
