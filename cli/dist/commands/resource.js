@@ -20,11 +20,11 @@ import { clearDiscoveryCache } from "../utils/discovery-context.js";
 import { chooseResourcePath, isPathDiscovered, readDiscoveryPaths, } from "../utils/discovery-paths.js";
 import { errorFactories, FliskError, getErrorMessage, requireProjectRoot, runCommand, } from "../utils/errors.js";
 import { showCommandHeader } from "../utils/formatting.js";
-import { CATCH_ALL_BASE_PATH, frontendsOnRoute, manifestLocation, normalizeBasePath, otherFrontends, suggestFreeBasePath, } from "../utils/frontend-routes.js";
+import { CATCH_ALL_BASE_PATH, frontendRoute, frontendsOnRoute, manifestLocation, normalizeBasePath, otherFrontends, suggestFreeBasePath, } from "../utils/frontend-routes.js";
 import { createInfraServiceJson, defaultFrameworkOfType, frameworksOfType, INFRA_PRESETS, infraFrameworkFor, isInfraFramework, isInfraResourceType, isPresetResourceType, replacementForRemovedType, } from "../utils/infra-presets.js";
 import { runJsonCommand } from "../utils/json-command.js";
 import { isPortListening } from "../utils/native-runtime.js";
-import { isNativeProject } from "../utils/native-service.js";
+import { isNativeProject, isNativeService } from "../utils/native-service.js";
 import { generateNpmLockfile, LOCKFILE_COMMAND } from "../utils/npm-lockfile.js";
 import { findProjectRoot } from "../utils/paths.js";
 import { assignPort } from "../utils/port-assignment.js";
@@ -217,16 +217,21 @@ export function resolveBasePath(value) {
  * free one. `/` is the catch-all and is allowed for one frontend; next to other frontends it prints a warning that states
  * the precedence. The resource being registered again is not its own conflict.
  */
-function assertBasePathAvailable(projectRoot, basePath, name, resources) {
-    const [taken] = frontendsOnRoute(basePath, resources, name);
+function assertBasePathAvailable(projectRoot, basePath, name, selfPath, resources) {
+    const [taken] = frontendsOnRoute(basePath, resources, selfPath);
     if (taken) {
         throw new FliskError(`--base-path ${basePath} is already used by ${taken.name} (${manifestLocation(projectRoot, taken)}).`, [
             `Try --base-path ${suggestFreeBasePath(basePath, name, resources)}`,
             "Or change the base path of the other frontend first",
         ]);
     }
-    if (basePath === CATCH_ALL_BASE_PATH && otherFrontends(resources, name).length > 0) {
+    const others = otherFrontends(resources, selfPath);
+    const catchAllOwner = others.find((other) => frontendRoute(other) === CATCH_ALL_BASE_PATH);
+    if (basePath === CATCH_ALL_BASE_PATH && others.length > 0) {
         console.warn(chalk.yellow(`⚠  --base-path / is the catch-all: ${name} serves every path not taken by another route. A longer base path wins, so the other frontends keep their own routes, but a mistyped URL lands on ${name}.`));
+    }
+    else if (basePath !== CATCH_ALL_BASE_PATH && catchAllOwner) {
+        console.warn(chalk.yellow(`⚠  ${catchAllOwner.name} is the catch-all on /: it serves every path not taken by another route. ${name} on ${basePath} wins for its own paths (a longer base path wins), but a mistyped URL lands on ${catchAllOwner.name}.`));
     }
 }
 function assertExistingFrontendBasePath(existingBasePath, existingServiceJsonPath) {
@@ -1202,9 +1207,6 @@ export const resourceCommand = addResourceListHint(addYesOption(new Command("res
         const basePath = resourceType === "frontend" && earlyAppType === "frontend"
             ? (preValidatedBasePath ?? resolveBasePath(options.basePath))
             : undefined;
-        if (basePath !== undefined) {
-            assertBasePathAvailable(projectRoot, basePath, resourceName, allResources);
-        }
         if (resourceType !== "agent" &&
             (options.runtime !== undefined || options.durability !== undefined)) {
             throw new FliskError("--runtime and --durability can only be used with --type agent.", [
@@ -1420,6 +1422,19 @@ export const resourceCommand = addResourceListHint(addYesOption(new Command("res
         const sameName = allResources.find((existing) => existing.name === resourceName && resolve(existing.path) !== fullPath);
         if (sameName) {
             throw new FliskError(`A resource named "${resourceName}" already exists at ${relative(projectRoot, resolve(sameName.path))}.`, ["Pick another name, or remove or rename the existing resource first"]);
+        }
+        // The route this frontend takes on the shared router must be its own (#272). A local-process frontend (`--local`, or an
+        // existing manifest with a `command`) is served at its own port and takes none. Re-registering keeps the manifest's route
+        // unless --base-path changes it, so the default `/<name>` is only checked for a new manifest.
+        const registersExistingManifest = shouldRegisterExisting && hasServiceJson;
+        const existingIsNative = allResources.some((existing) => resolve(existing.path) === fullPath && isNativeService(existing));
+        const effectiveBasePath = basePath ?? (registersExistingManifest ? undefined : `/${resourceName}`);
+        if (resourceType === "frontend" &&
+            earlyAppType === "frontend" &&
+            effectiveBasePath !== undefined &&
+            !options.local &&
+            !existingIsNative) {
+            assertBasePathAvailable(projectRoot, effectiveBasePath, resourceName, fullPath, allResources);
         }
         // Re-registering a resource sees its own port in `allResources`, which would move it to the next free port on every
         // run (#4183). Keep the port already in its service.json unless --port explicitly asks for a different one.

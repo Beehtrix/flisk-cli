@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
-import { relative } from "node:path";
+import { relative, resolve } from "node:path";
+import { isNativeService } from "./native-service.js";
 /** The route that serves every path no other route takes. */
 export const CATCH_ALL_BASE_PATH = "/";
 /** `/shop/` and `/shop` are one route; `/` stays `/`. */
@@ -10,10 +11,11 @@ export function normalizeBasePath(value) {
 }
 /**
  * The public route a frontend is served under: its `basePath`, or its name when it has none (the engine's
- * get_frontend_base_path). Undefined for a resource that is not a frontend.
+ * get_frontend_base_path). Undefined for a resource that is not a frontend on the shared router: a local-process frontend
+ * (one with a `command`) is served at its own `http://localhost:<port>`, so it shares no route with anything.
  */
 export function frontendRoute(resource) {
-    if (resource.config?.appType !== "frontend")
+    if (resource.config?.appType !== "frontend" || isNativeService(resource))
         return undefined;
     const basePath = resource.config.basePath;
     if (typeof basePath === "string" && basePath !== "") {
@@ -32,13 +34,17 @@ export function duplicateFrontendRoutes(resources) {
     }
     return new Map([...byRoute].filter(([, items]) => items.length > 1));
 }
-/** The frontends other than `selfName` that serve `basePath`, already normalized. */
-export function frontendsOnRoute(basePath, resources, selfName) {
-    return resources.filter((resource) => resource.name !== selfName && frontendRoute(resource) === basePath);
+/** True when `resource` lives in the folder `selfPath`: the resource being registered is not its own conflict, whatever name its manifest holds. */
+function isSelf(resource, selfPath) {
+    return resolve(resource.path) === selfPath;
 }
-/** The frontends other than `selfName`, which a new catch-all `/` would sit next to. */
-export function otherFrontends(resources, selfName) {
-    return resources.filter((resource) => resource.name !== selfName && frontendRoute(resource) !== undefined);
+/** The frontends other than the one in `selfPath` that serve `basePath`, already normalized. */
+export function frontendsOnRoute(basePath, resources, selfPath) {
+    return resources.filter((resource) => !isSelf(resource, selfPath) && frontendRoute(resource) === basePath);
+}
+/** The frontends on the shared router other than the one in `selfPath`. */
+export function otherFrontends(resources, selfPath) {
+    return resources.filter((resource) => !isSelf(resource, selfPath) && frontendRoute(resource) !== undefined);
 }
 /** A route for `name` that no frontend in `resources` serves: `/<base>-2`, `/<base>-3`, ... (`/<name>` first for the catch-all). */
 export function suggestFreeBasePath(basePath, name, resources) {

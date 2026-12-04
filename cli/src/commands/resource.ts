@@ -88,6 +88,7 @@ import {
 import { showCommandHeader } from "../utils/formatting.js";
 import {
   CATCH_ALL_BASE_PATH,
+  frontendRoute,
   frontendsOnRoute,
   manifestLocation,
   normalizeBasePath,
@@ -108,7 +109,7 @@ import {
 } from "../utils/infra-presets.js";
 import { runJsonCommand } from "../utils/json-command.js";
 import { isPortListening } from "../utils/native-runtime.js";
-import { isNativeProject } from "../utils/native-service.js";
+import { isNativeProject, isNativeService } from "../utils/native-service.js";
 import { generateNpmLockfile, LOCKFILE_COMMAND } from "../utils/npm-lockfile.js";
 import { findProjectRoot } from "../utils/paths.js";
 import { assignPort } from "../utils/port-assignment.js";
@@ -366,9 +367,10 @@ function assertBasePathAvailable(
   projectRoot: string,
   basePath: string,
   name: string,
+  selfPath: string,
   resources: DiscoveredResource[],
 ): void {
-  const [taken] = frontendsOnRoute(basePath, resources, name);
+  const [taken] = frontendsOnRoute(basePath, resources, selfPath);
   if (taken) {
     throw new FliskError(
       `--base-path ${basePath} is already used by ${taken.name} (${manifestLocation(projectRoot, taken)}).`,
@@ -378,10 +380,18 @@ function assertBasePathAvailable(
       ],
     );
   }
-  if (basePath === CATCH_ALL_BASE_PATH && otherFrontends(resources, name).length > 0) {
+  const others = otherFrontends(resources, selfPath);
+  const catchAllOwner = others.find((other) => frontendRoute(other) === CATCH_ALL_BASE_PATH);
+  if (basePath === CATCH_ALL_BASE_PATH && others.length > 0) {
     console.warn(
       chalk.yellow(
         `⚠  --base-path / is the catch-all: ${name} serves every path not taken by another route. A longer base path wins, so the other frontends keep their own routes, but a mistyped URL lands on ${name}.`,
+      ),
+    );
+  } else if (basePath !== CATCH_ALL_BASE_PATH && catchAllOwner) {
+    console.warn(
+      chalk.yellow(
+        `⚠  ${catchAllOwner.name} is the catch-all on /: it serves every path not taken by another route. ${name} on ${basePath} wins for its own paths (a longer base path wins), but a mistyped URL lands on ${catchAllOwner.name}.`,
       ),
     );
   }
@@ -1658,9 +1668,6 @@ export const resourceCommand = addResourceListHint(addYesOption(new Command("res
         resourceType === "frontend" && earlyAppType === "frontend"
           ? (preValidatedBasePath ?? resolveBasePath(options.basePath))
           : undefined;
-      if (basePath !== undefined) {
-        assertBasePathAvailable(projectRoot, basePath, resourceName, allResources);
-      }
       if (
         resourceType !== "agent" &&
         (options.runtime !== undefined || options.durability !== undefined)
@@ -1911,6 +1918,31 @@ export const resourceCommand = addResourceListHint(addYesOption(new Command("res
         throw new FliskError(
           `A resource named "${resourceName}" already exists at ${relative(projectRoot, resolve(sameName.path))}.`,
           ["Pick another name, or remove or rename the existing resource first"],
+        );
+      }
+
+      // The route this frontend takes on the shared router must be its own (#272). A local-process frontend (`--local`, or an
+      // existing manifest with a `command`) is served at its own port and takes none. Re-registering keeps the manifest's route
+      // unless --base-path changes it, so the default `/<name>` is only checked for a new manifest.
+      const registersExistingManifest = shouldRegisterExisting && hasServiceJson;
+      const existingIsNative = allResources.some(
+        (existing) => resolve(existing.path) === fullPath && isNativeService(existing),
+      );
+      const effectiveBasePath =
+        basePath ?? (registersExistingManifest ? undefined : `/${resourceName}`);
+      if (
+        resourceType === "frontend" &&
+        earlyAppType === "frontend" &&
+        effectiveBasePath !== undefined &&
+        !options.local &&
+        !existingIsNative
+      ) {
+        assertBasePathAvailable(
+          projectRoot,
+          effectiveBasePath,
+          resourceName,
+          fullPath,
+          allResources,
         );
       }
 

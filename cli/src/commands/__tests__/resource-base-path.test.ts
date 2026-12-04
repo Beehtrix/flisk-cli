@@ -319,6 +319,98 @@ describe("--base-path validation", () => {
         expect(text).toContain("longer base path");
       });
 
+      it("warns when a frontend is added next to an existing catch-all /", async () => {
+        await createFrontend("web2", "/");
+        const warnings: string[] = [];
+        const warnSpy = vi.spyOn(console, "warn").mockImplementation((...parts: unknown[]) => {
+          warnings.push(parts.map(String).join(" "));
+        });
+        try {
+          const serviceJson = await createFrontend("web", "/shop");
+          expect(readBasePath(serviceJson)).toBe("/shop");
+        } finally {
+          warnSpy.mockRestore();
+        }
+        const text = warnings.join("\n");
+        expect(text).toContain("catch-all");
+        expect(text).toContain("web2");
+      });
+
+      it("refuses a frontend without --base-path whose default route another frontend uses", async () => {
+        await createFrontend("web", "/shop");
+        const { exitCode, errorText } = await runFreshResource([
+          "shop",
+          "--type",
+          "frontend",
+          "--stack",
+          "shop",
+          "--yes",
+        ]);
+        expect(exitCode).toBe(1);
+        expect(errorText).toContain("--base-path /shop is already used by web");
+        expect(existsSync(join(tempDir, "services", "shop", "shop"))).toBe(false);
+      });
+
+      it("accepts a native frontend on / next to another native frontend on /", async () => {
+        writeExistingManifest("services/shop/native-a", {
+          appName: "native-a",
+          appType: "frontend",
+          stack: "shop",
+          port: 3001,
+          command: "node a.js",
+          basePath: "/",
+        });
+        const { exitCode, errorText } = await runFreshResource([
+          "native-b",
+          "--type",
+          "frontend",
+          "--stack",
+          "shop",
+          "--base-path",
+          "/",
+          "--local",
+          "--yes",
+        ]);
+        expect(exitCode, errorText).toBeUndefined();
+      });
+
+      it("does not let a native frontend block a container frontend's base path", async () => {
+        writeExistingManifest("services/shop/native-a", {
+          appName: "native-a",
+          appType: "frontend",
+          stack: "shop",
+          port: 3001,
+          command: "node a.js",
+          basePath: "/shop",
+        });
+        const serviceJson = await createFrontend("web", "/shop");
+        expect(readBasePath(serviceJson)).toBe("/shop");
+      });
+
+      it("accepts re-registering a frontend under a new name with its own base path", async () => {
+        const { serviceJsonPath } = writeExistingManifest("services/shop/old-web", {
+          appName: "old-web",
+          appType: "frontend",
+          stack: "shop",
+          port: 3000,
+          basePath: "/shop",
+        });
+        const { exitCode, errorText } = await runFreshResource([
+          "new-web",
+          "--type",
+          "frontend",
+          "--stack",
+          "shop",
+          "--path",
+          "services/shop/old-web",
+          "--base-path",
+          "/shop",
+          "--yes",
+        ]);
+        expect(exitCode, errorText).toBeUndefined();
+        expect(readBasePath(serviceJsonPath)).toBe("/shop");
+      });
+
       it("accepts re-registering a frontend with its own base path", async () => {
         await createFrontend("web", "/shop");
         const serviceJson = await createFrontend("web", "/shop/");
