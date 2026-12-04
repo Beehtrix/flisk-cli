@@ -122,6 +122,45 @@ describe("bring-your-own resource type", () => {
     expect(discoverResourcesFromRoot(tempDir).map((resource) => resource.name)).toContain("widget");
   });
 
+  it("refuses an invalid --image with exit 1 and writes nothing", async () => {
+    const invalid = ["has space", "UPPER/Img:Tag", "redis:", "-rf", "http://x/y", "@sha"];
+    const errors: string[] = [];
+    const error = vi.spyOn(console, "error").mockImplementation((...parts: unknown[]) => {
+      errors.push(parts.map(String).join(" "));
+    });
+    const { exit } = captureExit();
+    try {
+      for (const image of invalid) {
+        exit.mockClear();
+        errors.length = 0;
+        await createByo(["--image", image]).catch(() => {});
+        expect(exit, image).toHaveBeenCalledWith(1);
+        expect(errors.join("\n"), image).toContain("--image must be an image reference");
+        expect(existsSync(join(tempDir, "services", "shop", "widget")), image).toBe(false);
+      }
+    } finally {
+      error.mockRestore();
+      exit.mockRestore();
+    }
+  });
+
+  it("accepts valid image references and variables in --image", async () => {
+    for (const image of [
+      "redis",
+      "redis:7-alpine",
+      "ghcr.io/acme/app:1.0",
+      "localhost:5000/Team/app:v1",
+      "acme/app@sha256:0123456789abcdef",
+      "postgres:${POSTGRES_VERSION:-18}-alpine",
+    ]) {
+      const resourcePath = await createByo(["--image", image]);
+      const service = JSON.parse(readFileSync(join(resourcePath, "service.json"), "utf-8"));
+      expect(service.image).toBe(image);
+      rmSync(resourcePath, { recursive: true, force: true });
+      clearDiscoveryCache();
+    }
+  });
+
   it("reports non-string route paths during service discovery", () => {
     addResource("invalid-api", "backend", "shop", 4000);
     addResource("invalid-frontend", "frontend", "shop", 5173);
