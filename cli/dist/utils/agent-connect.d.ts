@@ -19,6 +19,8 @@ interface HostSpec {
     skillDirs: readonly string[];
     /** What to do after connecting. */
     next: string[];
+    /** What to do after a user-level (`--global`) connect, when the project steps in `next` do not apply. */
+    globalNext?: string[];
 }
 export declare const HOST_SPECS: Record<ConnectHost, HostSpec>;
 /** Resolve a host name or alias, or throw a FliskError that lists the hosts and the closest match. */
