@@ -1263,10 +1263,10 @@ export function frameworkInventoryReport(options: {
 
 /**
  * What `flisk resource <name> --json` reports. `action` is `registered` for a directory that already had a
- * service.json. `port` is null for an SDK. `discovered` is whether discovery.paths covers `path`, so `flisk up` starts it.
+ * service.json, and `would-create` is a `--dry-run` that wrote nothing. `port` is null for an SDK. `discovered` is whether discovery.paths covers `path`, so `flisk up` starts it.
  */
 export interface ResourceReport {
-  action: "created" | "registered";
+  action: "created" | "registered" | "would-create";
   name: string;
   type: string;
   stack: string;
@@ -1275,6 +1275,8 @@ export interface ResourceReport {
   framework: string | null;
   language: string | null;
   discovered: boolean;
+  /** The route prefix a frontend is served on (--base-path), normalized with a leading slash. */
+  basePath?: string;
   /** Non-fatal notes, such as a stack name that looks like a typo of an existing one (#4378). */
   warnings?: string[];
 }
@@ -1299,12 +1301,19 @@ function registrationReport(
         : type === "frontend"
           ? DEFAULT_FRONTEND_FRAMEWORK
           : null;
+  const { basePath: _requestedBasePath, ...rest } = report;
+  // The manifest holds the effective prefix: a preserved one, an override, or none after --base-path "".
+  const basePath =
+    type === "frontend" && typeof manifest.basePath === "string" && manifest.basePath
+      ? manifest.basePath
+      : undefined;
   return {
-    ...report,
+    ...rest,
     type,
     language,
     framework,
     port: typeof manifest.port === "number" && manifest.port > 0 ? manifest.port : null,
+    ...(basePath ? { basePath } : {}),
   };
 }
 
@@ -2032,8 +2041,8 @@ export const resourceCommand = addResourceListHint(addYesOption(new Command("res
         existingRegistrationManifest.port > 0
           ? existingRegistrationManifest.port
           : undefined;
-      // Re-registration must not silently ignore a flag that disagrees with the existing manifest (#5416).
-      // Fail before reserving a port or writing a plan when the requested type, stack or port differs.
+      // Re-registration must not silently ignore a flag that disagrees with the existing manifest (#5416, #178).
+      // Fail before reserving a port or writing a plan when the requested type, stack, port, framework or language differs.
       const existingStackName = existingRegistrationManifest?.stack;
       const requestedPort = options.port === undefined ? undefined : Number(options.port);
       const stackConflict =
@@ -2042,10 +2051,55 @@ export const resourceCommand = addResourceListHint(addYesOption(new Command("res
         existingRegistrationPort !== undefined &&
         requestedPort !== undefined &&
         requestedPort !== existingRegistrationPort;
+      // The framework the manifest stands for: the one it records, or the historical default
+      // when it records none (Hono for a Bun backend, React for a frontend) — the same
+      // derivation the registration report shows, so a --framework the report would not show
+      // is a conflict. Only a framework the caller asked for (flag or prompt pick) is judged.
+      const existingFramework =
+        typeof existingRegistrationManifest?.framework === "string"
+          ? existingRegistrationManifest.framework.toLowerCase()
+          : existingAppType === "backend" &&
+              (typeof existingRegistrationManifest?.language !== "string" ||
+                existingRegistrationManifest.language.toLowerCase() === DEFAULT_BACKEND_LANGUAGE)
+            ? DEFAULT_BACKEND_FRAMEWORK
+            : existingAppType === "frontend"
+              ? DEFAULT_FRONTEND_FRAMEWORK
+              : undefined;
+      // Only a framework or language the caller typed is judged. Without the flag the command
+      // resolves the scaffold's default (React for a frontend, Hono for a Bun backend); that
+      // default is not a user choice and must not conflict with what the manifest records.
+      const requestedFramework =
+        frameworkOption === undefined
+          ? undefined
+          : (scaffoldFrameworkId ?? frameworkOption).toLowerCase();
+      // A folder explicitly adopted with --path/--resource-path/--register-existing keeps the
+      // runtime its service.json records (see resource-dry-run.test.ts "reports the preserved
+      // runtime"); only re-registering the resource by name must refuse a flag it would drop (#178).
+      const adoptsExistingFolder =
+        options.path !== undefined ||
+        options.resourcePath !== undefined ||
+        options.registerExisting === true;
+      const frameworkConflict =
+        !adoptsExistingFolder &&
+        requestedFramework !== undefined &&
+        (existingFramework === undefined || requestedFramework !== existingFramework);
+      // Likewise a missing backend language has always meant Bun.
+      const existingLanguage =
+        typeof existingRegistrationManifest?.language === "string"
+          ? existingRegistrationManifest.language.toLowerCase()
+          : existingAppType === "backend"
+            ? DEFAULT_BACKEND_LANGUAGE
+            : undefined;
+      const requestedLanguage =
+        options.language === undefined ? undefined : backendLanguage?.id.toLowerCase();
+      const languageConflict =
+        !adoptsExistingFolder &&
+        requestedLanguage !== undefined &&
+        (existingLanguage === undefined || requestedLanguage !== existingLanguage);
       if (
         shouldRegisterExisting &&
         hasServiceJson &&
-        (hasTypeConflict || stackConflict || portConflict)
+        (hasTypeConflict || stackConflict || portConflict || frameworkConflict || languageConflict)
       ) {
         const details: string[] = [];
         if (hasTypeConflict && existingAppType) details.push(`as a ${existingAppType}`);
@@ -2053,10 +2107,18 @@ export const resourceCommand = addResourceListHint(addYesOption(new Command("res
           details.push(`in stack ${existingStackName}`);
         }
         if (portConflict) details.push(`on port ${existingRegistrationPort}`);
+        if (frameworkConflict) {
+          details.push(
+            existingFramework ? `with framework ${existingFramework}` : "with no framework",
+          );
+        }
+        if (languageConflict) {
+          details.push(existingLanguage ? `with language ${existingLanguage}` : "with no language");
+        }
         throw new FliskError(
           `${resourceName} already exists${details.length > 0 ? ` ${details.join(" ")}` : ""}; remove it or pick another name.`,
           [
-            "Re-run with the same type, stack and port to re-register it unchanged",
+            "Re-run with the same type, stack, port, framework and language to re-register it unchanged",
             `Existing resource: ${finalResourcePath}`,
           ],
         );
@@ -2240,6 +2302,7 @@ export const resourceCommand = addResourceListHint(addYesOption(new Command("res
             finalResourcePath,
             readDiscoveryPaths(projectRoot),
           ),
+          ...(basePath ? { basePath } : {}),
           ...(stackNote ? { warnings: [stackNote] } : {}),
         };
         return {
@@ -2258,6 +2321,7 @@ export const resourceCommand = addResourceListHint(addYesOption(new Command("res
         ),
       );
       console.log(chalk.gray(`  Path:  ${finalResourcePath}`));
+      if (resource.basePath) console.log(chalk.gray(`  Route: ${resource.basePath}`));
 
       if (stackNote) console.log(chalk.yellow(`\n⚠️  ${stackNote}`));
 
@@ -2344,7 +2408,10 @@ export const resourceCommand = addResourceListHint(addYesOption(new Command("res
         console.log(
           "\nNo files were written or ports reserved. Run again without --dry-run to apply.",
         );
-        return { data: { dryRun: true, resource, files, directories } };
+        // A preview writes nothing, so a resource it would create is not reported as created.
+        const planned: ResourceReport =
+          resource.action === "created" ? { ...resource, action: "would-create" } : resource;
+        return { data: { dryRun: true, resource: planned, files, directories } };
       };
 
       // Handle existing resource registration
