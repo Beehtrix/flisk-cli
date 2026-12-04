@@ -217,6 +217,19 @@ describe("flisk connect: Cursor", () => {
     expect(result.changes).toEqual([{ path: file, kind: "mcp", action: "update" }]);
     expect(snapshot(project)).toEqual({});
   });
+
+  it("--global next steps do not talk about this folder (#350)", () => {
+    const result = connect(
+      "cursor",
+      tempDir("flisk-connect-cursor-"),
+      tempDir("flisk-connect-home-"),
+      {
+        scope: "global",
+      },
+    );
+    expect(result.next.join("\n")).not.toContain("this folder");
+    expect(result.next[0]).toContain("Open any Flisk project in Cursor");
+  });
 });
 
 describe("flisk connect: Codex", () => {
@@ -295,6 +308,21 @@ describe("flisk connect: Codex", () => {
     const home = tempDir("flisk-connect-home-");
     connect("codex", tempDir("flisk-connect-codex-"), home, { scope: "global" });
     expect(fs.readFileSync(path.join(home, ".codex/config.toml"), "utf-8")).toBe(tomlServerBlock());
+  });
+
+  it("--global next steps have no project trust note and do not say this folder (#350)", () => {
+    const result = connect(
+      "codex",
+      tempDir("flisk-connect-codex-"),
+      tempDir("flisk-connect-home-"),
+      {
+        scope: "global",
+      },
+    );
+    const text = result.next.join("\n");
+    expect(text).not.toContain("this folder");
+    expect(text).not.toContain("trusted");
+    expect(text).toContain("Run `codex mcp list` from a Flisk project");
   });
 });
 
