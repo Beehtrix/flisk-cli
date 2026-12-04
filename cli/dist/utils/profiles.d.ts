@@ -26,3 +26,11 @@ export declare function applyProfiles(resources: readonly DiscoveredResource[], 
 export declare function declaredProfiles(resources: readonly DiscoveredResource[]): string[];
 /** "admin-ui (profile admin), temporal (profiles workflow, all)". */
 export declare function describeSkipped(skipped: ProfileSelection["skipped"]): string;
+/**
+ * The `--json` dry-run fields for profiles (#355): `skipped` lists the services a profile kept out (with the profiles that
+ * would start them) and `profiles` echoes `--profile`. Each is left out when empty, like the other optional fields.
+ */
+export declare function profileJsonFields(skipped: ProfileSelection["skipped"], activeProfiles?: readonly string[]): {
+    skipped?: ProfileSelection["skipped"];
+    profiles?: string[];
+};

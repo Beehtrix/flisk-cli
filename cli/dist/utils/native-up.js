@@ -17,6 +17,7 @@ import { isDockerRunning } from "./native-container.js";
 import { dependencyWaves, findMissingPrograms, formatPrefix, isPortListening, isProcessAlive, NATIVE_DIR, NativeSupervisor, nativeRunStatePath, nativeServiceStates, planNativeRun, readNativeLogLines, readNativeRunState, stopNativeRun, } from "./native-runtime.js";
 import { installGuidance } from "./package-script-programs.js";
 import { findPortOccupant } from "./port-occupant.js";
+import { profileJsonFields } from "./profiles.js";
 import { readProjectNameOrUndefined } from "./project-reader.js";
 import { runDatabaseUses, writeRunDatabases } from "./run-databases.js";
 import { databaseResourceNames, namesSharedPlatformPostgres } from "./shared-platform-postgres.js";
@@ -438,6 +439,7 @@ export async function nativeUpDryRun(run) {
         stack: input.stackName ?? null,
         services: run.serviceNames,
         ...(input.only ? { requested: input.only, declaredDependencies: input.dependencies } : {}),
+        ...profileJsonFields(input.skipped ?? [], input.profiles),
         startOrder: run.startOrder,
         ...(run.containers.length > 0
             ? { containers: run.containers.map((service) => service.name) }

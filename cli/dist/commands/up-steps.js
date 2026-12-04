@@ -45,7 +45,7 @@ import { findAvailablePort } from "../utils/port-assignment.js";
 import { createPortClaimer } from "../utils/port-claims.js";
 import { formatPortFallbackNotice } from "../utils/port-fallback-notice.js";
 import { findPortContainer, findPortOccupant } from "../utils/port-occupant.js";
-import { applyProfiles, declaredProfiles, describeSkipped, } from "../utils/profiles.js";
+import { applyProfiles, declaredProfiles, describeSkipped, profileJsonFields, } from "../utils/profiles.js";
 import { findForeignContainerOwners, upOwnerRefusal } from "../utils/project-owner.js";
 import { projectNameAt, recordProjectRoot } from "../utils/project-registry.js";
 import { cloneMissingRepos } from "../utils/project-repos.js";
@@ -1042,6 +1042,8 @@ async function upNativeRun(run) {
             dependencies: nativeRun.dependencies,
             stackName: run.stackName ?? dryRunStack,
             only: run.options.only,
+            skipped: nativeProfiles.skipped,
+            profiles: run.options.profile,
             envFilePath,
             dryRun: run.options.dryRun,
             quiet: run.options.quiet,
@@ -1583,6 +1585,7 @@ function containerDryRun(run) {
             ...(run.options.only
                 ? { requested: run.options.only, declaredDependencies: run.dependencyNames }
                 : {}),
+            ...profileJsonFields(run.profileSelection?.skipped ?? [], run.options.profile),
             ...(run.unknownDependsOn.length > 0 ? { unknownDependsOn: run.unknownDependsOn } : {}),
             ...(run.unknownBackends.length > 0 ? { unknownBackendNames: run.unknownBackends } : {}),
             command: run.dryRunCommand,

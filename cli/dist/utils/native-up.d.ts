@@ -1,6 +1,7 @@
 import type { DiscoveredResource } from "../types/index.js";
 import type { JsonEmitter } from "./json-output.js";
 import { type NativeRunPlan, type NativeServicePlan, NativeSupervisor } from "./native-runtime.js";
+import { type ProfileSelection } from "./profiles.js";
 export interface NativeFailure {
     name: string;
     reason: string;
@@ -34,6 +35,9 @@ export interface NativeUpInput {
     dependencies: string[];
     stackName?: string;
     only?: string[];
+    /** Services a profile kept out of `selected`, and the `--profile` names; both are reported by the --json dry run (#355). */
+    skipped?: ProfileSelection["skipped"];
+    profiles?: string[];
     /** The env file of the run (`--env-file`), else the project .env when it exists. */
     envFilePath?: string;
     dryRun?: boolean;

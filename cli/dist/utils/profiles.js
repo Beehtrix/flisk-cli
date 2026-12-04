@@ -46,3 +46,13 @@ export function describeSkipped(skipped) {
         .map(({ name, profiles }) => `${name} (${profiles.length === 1 ? "profile" : "profiles"} ${profiles.join(", ")})`)
         .join(", ");
 }
+/**
+ * The `--json` dry-run fields for profiles (#355): `skipped` lists the services a profile kept out (with the profiles that
+ * would start them) and `profiles` echoes `--profile`. Each is left out when empty, like the other optional fields.
+ */
+export function profileJsonFields(skipped, activeProfiles = []) {
+    return {
+        ...(skipped.length > 0 ? { skipped } : {}),
+        ...(activeProfiles.length > 0 ? { profiles: [...activeProfiles] } : {}),
+    };
+}
