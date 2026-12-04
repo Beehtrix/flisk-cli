@@ -109,7 +109,7 @@ import {
 } from "../utils/infra-presets.js";
 import { runJsonCommand } from "../utils/json-command.js";
 import { isPortListening } from "../utils/native-runtime.js";
-import { isNativeProject, isNativeService } from "../utils/native-service.js";
+import { declaresCommand, isNativeProject } from "../utils/native-service.js";
 import { generateNpmLockfile, LOCKFILE_COMMAND } from "../utils/npm-lockfile.js";
 import { findProjectRoot } from "../utils/paths.js";
 import { assignPort } from "../utils/port-assignment.js";
@@ -1921,31 +1921,42 @@ export const resourceCommand = addResourceListHint(addYesOption(new Command("res
         );
       }
 
-      // The route this frontend takes on the shared router must be its own (#272). A local-process frontend (`--local`, or an
-      // existing manifest with a `command`) is served at its own port and takes none. Re-registering keeps the manifest's route
-      // unless --base-path changes it, so the default `/<name>` is only checked for a new manifest.
+      // The route this frontend takes on the shared router must be its own (#272). It is read from the manifest that will be
+      // written: a frontend with a `command` runs as a local process and takes none, and one without an explicit basePath
+      // serves `/<name>`. The same function decides it again from the fresh manifest after the confirmation prompt.
       const registersExistingManifest = shouldRegisterExisting && hasServiceJson;
-      const existingIsNative = allResources.some(
-        (existing) => resolve(existing.path) === fullPath && isNativeService(existing),
-      );
-      const effectiveBasePath =
-        basePath ?? (registersExistingManifest ? undefined : `/${resourceName}`);
-      // --local only proves a local process for a new scaffold. A re-registered manifest keeps its own type, so a container
-      // frontend registered with --local still takes its route on the shared router.
-      const takesSharedRoute =
-        resourceType === "frontend" &&
-        earlyAppType === "frontend" &&
-        effectiveBasePath !== undefined &&
-        !(options.local && !registersExistingManifest) &&
-        !existingIsNative;
-      if (takesSharedRoute) {
-        assertBasePathAvailable(
-          projectRoot,
-          effectiveBasePath,
-          resourceName,
-          fullPath,
-          allResources,
-        );
+      const routeOfManifest = (manifest: ExistingServiceConfig): string | undefined => {
+        if (resourceType !== "frontend" || effectiveManifestType(manifest) !== "frontend") {
+          return undefined;
+        }
+        if (declaresCommand(manifest)) return undefined;
+        return typeof manifest.basePath === "string" && manifest.basePath !== ""
+          ? normalizeBasePath(manifest.basePath)
+          : `/${resourceName}`;
+      };
+      let sharedRoute: string | undefined;
+      if (registersExistingManifest) {
+        const current =
+          suppliedExistingManifest?.path === resolve(fullPath, SERVICE_JSON)
+            ? suppliedExistingManifest.config
+            : readExistingManifest(projectRoot, finalResourcePath)?.config;
+        if (current) {
+          const { basePath: _current, ...withoutBasePath } = current;
+          sharedRoute = routeOfManifest({
+            ...(options.basePath !== undefined ? withoutBasePath : current),
+            appName: resourceName,
+            appType: effectiveManifestType(current) || earlyAppType,
+            ...(options.basePath !== undefined && basePath !== undefined && { basePath }),
+          });
+        }
+      } else if (earlyAppType === "frontend" && !options.local) {
+        sharedRoute = routeOfManifest({
+          appType: "frontend",
+          ...(basePath !== undefined && { basePath }),
+        });
+      }
+      if (sharedRoute !== undefined) {
+        assertBasePathAvailable(projectRoot, sharedRoute, resourceName, fullPath, allResources);
       }
 
       // Re-registering a resource sees its own port in `allResources`, which would move it to the next free port on every
@@ -2286,23 +2297,6 @@ export const resourceCommand = addResourceListHint(addYesOption(new Command("res
         ));
       if (!confirmed) return { data: null };
 
-      // Another command may have claimed the route while the prompt was open. Recheck against fresh discovery; this narrows
-      // the window but is not atomic with the manifest write.
-      if (
-        takesSharedRoute &&
-        effectiveBasePath !== undefined &&
-        !(options.dryRun || assumeYes || (hasAllInputs && !process.stdin.isTTY))
-      ) {
-        clearDiscoveryCache();
-        assertBasePathAvailable(
-          projectRoot,
-          effectiveBasePath,
-          resourceName,
-          fullPath,
-          discoverResources(),
-        );
-      }
-
       if (updatedServiceJson) {
         const fresh = readExistingManifest(projectRoot, finalResourcePath)?.config;
         if (!fresh) throw errorFactories.invalidPath(finalResourcePath);
@@ -2321,6 +2315,22 @@ export const resourceCommand = addResourceListHint(addYesOption(new Command("res
         }
         updatedServiceJson = buildRegisteredServiceJson(fresh);
         registrationUnchanged = isDeepStrictEqual(fresh, updatedServiceJson);
+      }
+
+      // Another command may have claimed the route while the prompt was open. Recheck against fresh discovery, from the route
+      // of the manifest about to be written; this narrows the window but is not atomic with the manifest write.
+      if (!(options.dryRun || assumeYes || (hasAllInputs && !process.stdin.isTTY))) {
+        const finalRoute = updatedServiceJson ? routeOfManifest(updatedServiceJson) : sharedRoute;
+        if (finalRoute !== undefined) {
+          clearDiscoveryCache();
+          assertBasePathAvailable(
+            projectRoot,
+            finalRoute,
+            resourceName,
+            fullPath,
+            discoverResources(),
+          );
+        }
       }
 
       const plan = new ResourceFilePlan();

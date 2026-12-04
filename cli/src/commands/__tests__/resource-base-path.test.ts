@@ -438,6 +438,58 @@ describe("--base-path validation", () => {
         expect(readBasePath(serviceJsonPath)).toBe("/shop");
       });
 
+      it('refuses clearing a base path when the default /<name> route is taken (--base-path "")', async () => {
+        await createFrontend("shop", "/web");
+        const { serviceJsonPath } = writeExistingManifest("services/shop/other", {
+          appName: "other",
+          appType: "frontend",
+          stack: "shop",
+          port: 3002,
+          basePath: "/old",
+        });
+        const { exitCode, errorText } = await runFreshResource([
+          "web",
+          "--type",
+          "frontend",
+          "--stack",
+          "shop",
+          "--path",
+          "services/shop/other",
+          "--base-path",
+          "",
+          "--yes",
+        ]);
+        expect(exitCode).toBe(1);
+        expect(errorText).toContain("--base-path /web is already used by shop");
+        expect(readBasePath(serviceJsonPath)).toBe("/old");
+      });
+
+      it("takes no shared route for a manifest with a command outside discovery", async () => {
+        await createFrontend("web", "/shop");
+        const { serviceJsonPath } = writeExistingManifest("services/shop/.hidden", {
+          appName: "hidden",
+          appType: "frontend",
+          stack: "shop",
+          port: 3003,
+          command: "node server.js",
+        });
+        const { exitCode, errorText } = await runFreshResource([
+          "hidden",
+          "--type",
+          "frontend",
+          "--stack",
+          "shop",
+          "--path",
+          "services/shop/.hidden",
+          "--local",
+          "--base-path",
+          "/shop",
+          "--yes",
+        ]);
+        expect(exitCode, errorText).toBeUndefined();
+        expect(readBasePath(serviceJsonPath)).toBe("/shop");
+      });
+
       it("accepts re-registering a frontend with its own base path", async () => {
         await createFrontend("web", "/shop");
         const serviceJson = await createFrontend("web", "/shop/");
