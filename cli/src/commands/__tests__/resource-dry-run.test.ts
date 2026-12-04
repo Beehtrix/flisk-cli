@@ -587,3 +587,46 @@ it("treats an explicit --stack default as answered when name and --type are give
   );
   expect(manifest.stack).toBe("default");
 });
+
+describe("resource preview of a frontend base path (#273)", () => {
+  const frontendArgs = ["--type", "frontend", "--base-path", "/shop"];
+
+  it("reports the base path and a would-create action in the JSON preview", () => {
+    const root = createTempProject();
+    const preview = runResourceCommand(root, frontendArgs);
+    expect(preview.dryRun).toBe(true);
+    expect(preview.resource.basePath).toBe("/shop");
+    expect(preview.resource.action).toBe("would-create");
+  });
+
+  it("normalizes a base path given without a leading slash", () => {
+    const root = createTempProject();
+    const preview = runResourceCommand(root, ["--type", "frontend", "--base-path", "shop"]);
+    expect(preview.resource.basePath).toBe("/shop");
+  });
+
+  it("keeps action created and reports the base path for the real run", () => {
+    const root = createTempProject();
+    const result = runResourceCommand(root, frontendArgs, false);
+    expect(result.resource.action).toBe("created");
+    expect(result.resource.basePath).toBe("/shop");
+  });
+
+  it("omits basePath for a frontend without --base-path and for other types", () => {
+    const root = createTempProject();
+    expect(runResourceCommand(root, ["--type", "frontend"]).resource).not.toHaveProperty(
+      "basePath",
+    );
+    expect(runResourceCommand(root, []).resource).not.toHaveProperty("basePath");
+  });
+
+  it("prints a Route line in the human preview", () => {
+    const root = createTempProject();
+    const result = runFlisk(
+      ["resource", "sample", "--stack", "shop", ...frontendArgs, "--dry-run"],
+      { cwd: root, input: "", env: { ...process.env, FLISK_LICENSE_KEY: undefined } },
+    );
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toMatch(/Route:\s+\/shop/);
+  });
+});
