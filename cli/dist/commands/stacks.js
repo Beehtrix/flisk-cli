@@ -8,6 +8,7 @@ import { errorFactories, FliskError, runCommand } from "../utils/errors.js";
 import { formatCount, showDetail, showEmptyState, showStep } from "../utils/formatting.js";
 import { createMachineEnvelope, writeMachineError } from "../utils/machine-output.js";
 import { findProjectRoot } from "../utils/paths.js";
+import { readProjectJson } from "../utils/project-reader.js";
 import { addProjectOption } from "../utils/project-resolution.js";
 import { skippedServiceFiles, stackExists } from "../utils/services.js";
 export const stacksCommand = addProjectOption(routeUsageErrorsToJson(new Command("stacks")), "stacks")
@@ -16,14 +17,16 @@ export const stacksCommand = addProjectOption(routeUsageErrorsToJson(new Command
     .argument("[stack]", "Only show this stack (default: all stacks)")
     .option("-v, --verbose", "Show detailed information about each stack", false)
     .option("--services", "Include the list of resources in each stack", false)
-    .option("--stack <name>", "Only show this stack")
+    .option("-s, --stack <stack>", "Only show this stack")
     .option("--json", "Output a versioned JSON stack report", false)
     .addHelpText("after", "\nExamples:\n  flisk stacks\n  flisk stacks app\n  flisk stacks --stack app\n  flisk stacks app --json\n  flisk stacks --services\n  flisk stacks --json\n\nTo list the resources of one stack, run: flisk resources --stack <name>")
     .action(async (stackArg, options) => {
     const action = async () => {
-        if (options.json && !findProjectRoot()) {
+        const projectRoot = findProjectRoot();
+        if (options.json && !projectRoot) {
             writeMachineError(errorFactories.notInProject());
         }
+        readProjectJson(projectRoot, { rejectInvalid: true });
         const discovery = createDiscoveryContext();
         const verbose = options.verbose || stacksCommand.parent?.opts().verbose === true;
         if (typeof stackArg === "string" && typeof options.stack === "string") {

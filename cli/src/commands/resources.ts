@@ -24,11 +24,16 @@ import { INFRA_PRESETS, isInfraFramework, isPresetResourceType } from "../utils/
 import { createMachineEnvelope, writeMachineError } from "../utils/machine-output.js";
 import { isNativeService } from "../utils/native-service.js";
 import { findProjectRoot } from "../utils/paths.js";
+import { readProjectJson } from "../utils/project-reader.js";
 import { addProjectOption } from "../utils/project-resolution.js";
 import {
   relativeResourceFolder,
   relativeResourceManifest,
 } from "../utils/resource-relative-path.js";
+import {
+  formatFilterableResourceTypes,
+  formatResourceTypeAliases,
+} from "../utils/resource-type-list.js";
 import { applyServiceLocalOverrides } from "../utils/service-local-overrides.js";
 import { skippedServiceFiles, stackExists } from "../utils/services.js";
 import { includes } from "../utils/validation.js";
@@ -40,6 +45,8 @@ export interface ListResourcesOptions {
   noStack?: boolean;
   ports?: boolean;
   json?: boolean;
+  /** Set by `flisk agent list`: agent wording in the text view. The JSON envelope is unchanged. */
+  agentList?: boolean;
 }
 
 function matchesResourceType(resource: DiscoveredResource, filter: string): boolean {
@@ -69,11 +76,20 @@ export async function runResourcesList(options: ListResourcesOptions): Promise<v
     }
 
     if (options.type !== undefined && !includes(RESOURCE_FILTER_TYPE_VALUES, options.type)) {
-      throw new FliskError(`Invalid resource type "${options.type}"`, [
-        `Valid types: ${RESOURCE_FILTER_TYPE_VALUES.join(", ")}`,
-      ]);
+      throw Object.assign(
+        new FliskError(
+          `Invalid resource type "${options.type}"`,
+          [
+            `Valid types: ${formatFilterableResourceTypes()}`,
+            `Also accepted: ${formatResourceTypeAliases()}`,
+          ],
+          2,
+        ),
+        { code: "USAGE" as const },
+      );
     }
 
+    readProjectJson(projectRoot, { rejectInvalid: true });
     const discovery = createDiscoveryContext();
     if (typeof options.stack === "string" && !stackExists(options.stack, discovery.resources)) {
       const error = errorFactories.stackNotFound(options.stack, discovery.stackNames);
@@ -114,6 +130,7 @@ export async function runResourcesList(options: ListResourcesOptions): Promise<v
         port: resource.port ?? null,
         path: relativeResourceFolder(projectRoot, resource.configPath),
         manifest: relativeResourceManifest(projectRoot, resource.configPath),
+        ...(resource.config?.enabled === false ? { enabled: false, status: "disabled" } : {}),
       }));
       console.log(
         JSON.stringify(
@@ -126,6 +143,16 @@ export async function runResourcesList(options: ListResourcesOptions): Promise<v
           }),
         ),
       );
+      return;
+    }
+
+    if (resources.length === 0 && options.agentList) {
+      const scope =
+        (stackName ? ` in stack "${stackName}"` : "") +
+        (withoutStackFilter && !stackName ? " without a stack" : "");
+      console.log(chalk.yellow(`No agents found${scope}.`));
+      console.log(chalk.gray("\nTo create an agent:"));
+      console.log(chalk.gray("  flisk resource <name> --type agent"));
       return;
     }
 
@@ -142,7 +169,9 @@ export async function runResourcesList(options: ListResourcesOptions): Promise<v
       return;
     }
 
-    showStep(`Found ${formatCount(resources.length, "resource")}:\n`);
+    showStep(
+      `Found ${formatCount(resources.length, options.agentList ? "agent resource" : "resource")}:\n`,
+    );
 
     if (options.verbose || options.ports) {
       for (const resource of resources) {
@@ -157,7 +186,12 @@ export async function runResourcesList(options: ListResourcesOptions): Promise<v
         if (options.verbose) {
           console.log(chalk.gray(`  Type: ${resource.type || "unknown"}`));
           if (resource.port) console.log(chalk.gray(`  Port: ${resource.port}`));
-          console.log(chalk.gray(`  Path: ${resource.configPath}`));
+          console.log(
+            chalk.gray(`  Path: ${relativeResourceFolder(projectRoot, resource.configPath)}`),
+          );
+          console.log(
+            chalk.gray(`  Manifest: ${relativeResourceManifest(projectRoot, resource.configPath)}`),
+          );
         } else if (options.ports && resource.port) {
           console.log(chalk.gray(`  Port: ${resource.port}`));
         }
@@ -169,10 +203,16 @@ export async function runResourcesList(options: ListResourcesOptions): Promise<v
         const stackInfo = resource.stack
           ? chalk.gray(` [${resource.stack}]`)
           : chalk.yellow(" [no stack]");
-        console.log(`  ${resource.name}${stackInfo}`);
+        const disabledTag = resource.config?.enabled === false ? chalk.dim(" [disabled]") : "";
+        console.log(`  ${resource.name}${stackInfo}${disabledTag}`);
       }
 
-      showDetail("\nRun with --verbose for more details or --ports to see port assignments.", 0);
+      showDetail(
+        options.agentList
+          ? '\nRun with --verbose for more details or "flisk agent sessions <resource>" to list an agent\'s sessions.'
+          : "\nRun with --verbose for more details or --ports to see port assignments.",
+        0,
+      );
     }
 
     const withoutStackCount =
@@ -204,10 +244,13 @@ export async function runResourcesList(options: ListResourcesOptions): Promise<v
 // typings, ^15), so it is cleared here to give `--no-stack` its own `noStack` key and let
 // `.conflicts("stack")` work. `resources-options.test.ts` pins this coupling: a Commander change
 // that breaks it fails the tests instead of silently dropping the conflict check.
-const noStackOption = new Option("--no-stack", "Show only resources without a stack").conflicts(
-  "stack",
-);
-noStackOption.negate = false;
+export function createNoStackOption(description: string): Option {
+  const option = new Option("--no-stack", description).conflicts("stack");
+  option.negate = false;
+  return option;
+}
+
+const noStackOption = createNoStackOption("Show only resources without a stack");
 
 export const resourcesCommand = addProjectOption(
   attachNoPositionalHint(new Command("resources")),
@@ -220,7 +263,10 @@ export const resourcesCommand = addProjectOption(
     false,
   )
   .option("-s, --stack <stack>", "Filter resources by stack name")
-  .option("-t, --type <type>", "Filter resources by type")
+  .option(
+    "-t, --type <type>",
+    `Filter resources by type: ${formatFilterableResourceTypes()}; ${formatResourceTypeAliases()}`,
+  )
   .addOption(noStackOption)
   .option(
     "--ports",

@@ -23,6 +23,7 @@ import type {
   MachineError,
   PortOccupant,
 } from "../types/index.js";
+import { DATABASE_RESOURCE_TYPE } from "../types/index.js";
 import {
   CLOUD_AGENT_DOCKER_FIX,
   DEVCONTAINER_DOCKER_FIX,
@@ -117,6 +118,7 @@ import {
   type ProfileSelection,
 } from "../utils/profiles.js";
 import { findForeignContainerOwners, upOwnerRefusal } from "../utils/project-owner.js";
+import { readProjectJson } from "../utils/project-reader.js";
 import { projectNameAt, recordProjectRoot } from "../utils/project-registry.js";
 import { cloneMissingRepos } from "../utils/project-repos.js";
 import { absoluteProjectArgs } from "../utils/project-resolution.js";
@@ -652,15 +654,24 @@ export function selectNativeRun(
       );
     }
     const blamed = selection.selected.some(isNativeService) ? selection.selected : committed;
-    const containerNames = blamed
-      .filter((service) => !isNativeService(service))
+    const blockers = blamed.filter(
+      (service) => !isNativeService(service) && !isNativeContainerService(service),
+    );
+    const sharedDatabaseNames = blockers
+      .filter((service) => service.type === DATABASE_RESOURCE_TYPE)
+      .map((service) => service.name);
+    const containerNames = blockers
+      .filter((service) => service.type !== DATABASE_RESOURCE_TYPE)
       .map((service) => service.name);
     // A `comand` hides `command`: the service then reads as a Docker service, so the refusal names the typo.
-    const named = new Set([...mixed, ...containerNames]);
+    const named = new Set([...mixed, ...containerNames, ...sharedDatabaseNames]);
     const typoNotes = serviceManifestTypoNotes(
       committed.filter((service) => named.has(service.name)),
     );
-    fail("MIXED_RUNTIME", formatMixedRuntimeRefusal(mixed, containerNames, typoNotes));
+    fail(
+      "MIXED_RUNTIME",
+      formatMixedRuntimeRefusal(mixed, containerNames, typoNotes, sharedDatabaseNames),
+    );
   }
   // Native path chosen: now read per-machine files. A native stack may still depend on image-based
   // containers (Postgres, Redis); those are not local processes, so their committed runtime config
@@ -1117,12 +1128,16 @@ export interface UpRun {
   readonly projectWarnings: string[];
   /** The low-disk field the disk guard produced, reported with the --json result. */
   diskWarning: Record<string, unknown> | undefined;
+  /** Warn-level disk lines held back until selection validates the stack, so a usage error prints first (#97). */
+  pendingDiskWarning?: string[];
   /** The one refusal path: emit the error's machine form, print it and exit. */
   fail(code: string, message: string, suggestions?: string[], exitCode?: number): never;
   /** `fail` for a FliskError: emit its machine form, then display it and exit with its own code. */
   failError(error: FliskError): never;
   /** The disk guard as configured for this run; a dry run skips it. */
   guardDisk(isDockerRun: boolean): void;
+  /** Print the held-back container disk warning once; selection calls this after it validates the stack. */
+  flushDiskWarning(): void;
   /** Set by a step that ended the run without an error; the pipeline stops before the next step. */
   didFinish: boolean;
 
@@ -1179,6 +1194,7 @@ export interface UpRun {
   /** The collision suffix claimCheckoutHost gave this checkout, applied once the start is real. */
   hostSuffix: string | null;
   tiltArgs: string[];
+  hasDisabledServices?: boolean;
   dryRunCommand: string;
   /** The port a running Tilt is watched on: the configured port, else the default. */
   watchedPort: number;
@@ -1238,15 +1254,30 @@ export function createUpRun(stackName: string | undefined, options: UpOptions): 
     },
     guardDisk(isDockerRun) {
       // Before any build or process starts: fail below the hard threshold, warn below the soft one (#3708).
+      // A container warning is held until selection validates the stack (#97): the hard fail still exits
+      // here, but the soft warning must not bury a usage error such as an unknown stack. The native path
+      // already validated its selection before calling this, so it warns immediately.
       if (run.options.dryRun) return;
+      const quiet = run.options.quiet || run.options.json;
       const disk = enforceDiskGuard({
         vmFreeGib: isDockerRun ? readDockerVmFreeGib() : null,
         runtime: isDockerRun ? "container" : "native",
         emit: run.baseEmit,
-        quiet: run.options.quiet || run.options.json,
+        quiet: quiet || isDockerRun,
         warn: (line) => console.warn(chalk.yellow(line)),
       });
       run.diskWarning = diskWarningField(disk) ?? run.diskWarning;
+      if (isDockerRun && disk.level === "warn" && !quiet) {
+        run.pendingDiskWarning = [
+          `⚠ ${disk.message}`,
+          ...(disk.fix ? disk.fix.split("\n").map((line) => `  ${line}`) : []),
+        ];
+      }
+    },
+    flushDiskWarning() {
+      const lines = run.pendingDiskWarning;
+      run.pendingDiskWarning = undefined;
+      for (const line of lines ?? []) console.warn(chalk.yellow(line));
     },
     versionRoot: null,
     hasClonedRepos: false,
@@ -1422,11 +1453,23 @@ function upVersionFloor(run: UpRun): void {
       onFail: (message, status) =>
         run.emit?.({ ok: false }, [
           upError(
-            status === "mismatch" ? "FLISK_VERSION_MISMATCH" : "FLISK_VERSION_TOO_OLD",
+            status === "malformed"
+              ? "FLISK_VERSION_INVALID"
+              : status === "mismatch"
+                ? "FLISK_VERSION_MISMATCH"
+                : "FLISK_VERSION_TOO_OLD",
             message,
           ),
         ]),
     });
+    // Catch invalid JSON before either runtime is selected. Native projects
+    // can use a minimal manifest, so this only checks that it is a JSON object.
+    try {
+      readProjectJson(run.versionRoot, { rejectInvalid: true });
+    } catch (error) {
+      if (error instanceof FliskError) run.failError(error);
+      throw error;
+    }
   }
 }
 
@@ -1543,10 +1586,12 @@ async function upNativeRun(run: UpRun): Promise<void> {
       console.log(chalk.gray(skippedProfilesNote(nativeProfiles.skipped)));
     }
     run.guardDisk(false);
-    // A native run has no Tilt process to discover, so record the folder with the same registry `flisk up` keeps for
-    // container projects. Commands run outside the project then find its `.flisk/native/run.json` (#4412).
     const stacks = recordableStacks(projectRoot);
-    recordProjectRoot(projectRoot, { stacks });
+    if (!run.options.dryRun) {
+      // Native runs have no Tilt process to discover. The registry lets commands
+      // outside the project find its .flisk/native/run.json (#4412).
+      recordProjectRoot(projectRoot, { stacks });
+    }
     const soleStack = stacks.length === 1 ? stacks[0] : undefined;
     const dryRunStack =
       soleStack &&
@@ -1563,6 +1608,8 @@ async function upNativeRun(run: UpRun): Promise<void> {
       dependencies: nativeRun.dependencies,
       stackName: run.stackName ?? dryRunStack,
       only: run.options.only,
+      profiles: run.options.profile,
+      skipped: nativeProfiles.skipped,
       envFilePath,
       dryRun: run.options.dryRun,
       quiet: run.options.quiet,
@@ -2034,7 +2081,7 @@ async function containerProjectWrites(run: UpRun): Promise<void> {
  * What `flisk up` starts: the stack selection, the --only expansion with its dependencies, and the profile filter.
  * The empty-project refusal happens here too, before Tilt starts Traefik and Postgres for nothing (#3781).
  */
-function containerServiceSelection(run: UpRun): void {
+export function containerServiceSelection(run: UpRun): void {
   let servicesToStart: Awaited<ReturnType<typeof discoverResources>>;
   let stackDescription: string;
   let focusServiceNames: string[] = [];
@@ -2062,6 +2109,17 @@ function containerServiceSelection(run: UpRun): void {
     dependencyNames = selection.dependencies;
     focusServiceNames = servicesToStart.map((s) => s.name);
     stackDescription = `${formatCount(run.options.only.length, "requested service")}${dependencyNames.length > 0 ? ` plus ${dependencyNames.join(", ")}` : ""}`;
+  } else {
+    const enabledServices = servicesToStart.filter((s) => s.config?.enabled !== false);
+    if (enabledServices.length < servicesToStart.length) {
+      run.hasDisabledServices = true;
+      servicesToStart = enabledServices;
+      focusServiceNames = servicesToStart.map((s) => s.name);
+      if (!run.stackName) {
+        const allStacks = run.stacks ?? discoverStacks(servicesToStart);
+        stackDescription = `all stacks (${formatCount(allStacks.length, "stack")}, ${formatCount(servicesToStart.length, "service")})`;
+      }
+    }
   }
 
   // Services in a profile that was not asked for are left out (#2873); Tilt then gets the remaining names, not whole stacks.
@@ -2094,6 +2152,9 @@ function containerServiceSelection(run: UpRun): void {
   // does not start Traefik, Postgres and the gateway for an empty stack (#3781). The --only path already
   // refused above; a dry run with a repository still pending clone reaches the pending-clone warning instead.
   if (run.noResources) refuseNoResources(run);
+
+  // Selection is valid from here on: a held-back disk warning may print before anything is built (#97).
+  run.flushDiskWarning();
 }
 
 /**
@@ -2179,7 +2240,7 @@ async function containerStartupPlan(run: UpRun): Promise<void> {
   const profileSelection = run.profileSelection as ProfileSelection;
   const focusTargets =
     options.only ??
-    (profileSelection.skipped.length > 0
+    (profileSelection.skipped.length > 0 || run.hasDisabledServices
       ? run.focusServiceNames
       : run.stackName
         ? [run.stackName]
@@ -2221,6 +2282,12 @@ function containerDryRun(run: UpRun): void {
       services: run.serviceNames,
       ...(run.options.only
         ? { requested: run.options.only, declaredDependencies: run.dependencyNames }
+        : {}),
+      ...(run.options.profile && run.options.profile.length > 0
+        ? { profiles: run.options.profile }
+        : {}),
+      ...(run.profileSelection && run.profileSelection.skipped.length > 0
+        ? { skipped: run.profileSelection.skipped }
         : {}),
       ...(run.unknownDependsOn.length > 0 ? { unknownDependsOn: run.unknownDependsOn } : {}),
       ...(run.unknownBackends.length > 0 ? { unknownBackendNames: run.unknownBackends } : {}),

@@ -5,14 +5,16 @@ import { join } from "node:path";
 import chalk from "chalk";
 import { Command } from "commander";
 import { projectNeedsContainerFiles } from "../generator/template-engine.js";
-import { addYesOption, attachNoPositionalHint } from "../utils/command-helpers.js";
+import { attachNoPositionalHint } from "../utils/command-helpers.js";
 import { MASTER_CONFIG_FILES } from "../utils/constants.js";
 import { createDiscoveryContext } from "../utils/discovery-context.js";
 import { findRunningFliskProjects } from "../utils/down-cleanup.js";
-import { errorFactories, FliskError, requireProjectRoot, runCommand } from "../utils/errors.js";
+import { DockerNotRespondingError, errorFactories, FliskError, requireProjectRoot, runCommand, } from "../utils/errors.js";
 import { formatBytes, formatCount } from "../utils/formatting.js";
 import { createMachineEnvelope, writeMachineError } from "../utils/machine-output.js";
 import { findProjectRoot } from "../utils/paths.js";
+import { readProjectJson } from "../utils/project-reader.js";
+import { addProjectOption } from "../utils/project-resolution.js";
 import { promptConfirm } from "../utils/prompt.js";
 import { discoverResourcesFromRoot } from "../utils/services.js";
 import { findStaleProjects, pruneStaleProjects, } from "../utils/stale-projects.js";
@@ -124,8 +126,8 @@ async function confirmPrune(staleProjects, options) {
         console.log(chalk.gray("Nothing deleted."));
     return confirmed;
 }
-export const projectsCommand = attachNoPositionalHint(addYesOption(new Command("projects")))
-    .description("Show project information and configuration status")
+export const projectsCommand = addProjectOption(attachNoPositionalHint(new Command("projects").option("-y, --yes", "With --prune: delete without asking", false)), "projects")
+    .description("Show project information and configuration status. Outside a project it lists the Flisk projects running on this machine and exits 0. --check exits 1 when there is no project or it is incomplete; with --stale it exits 0 when no stale projects are found")
     .alias("info")
     .option("--check", "Check if project is properly configured", false)
     .option("--stale", "List stale projects whose directory is gone but Docker resources remain", false)
@@ -143,6 +145,12 @@ export const projectsCommand = attachNoPositionalHint(addYesOption(new Command("
         }
         if (options.stale) {
             const report = await findStaleProjects();
+            if (report.dockerQueryFailed) {
+                throw new DockerNotRespondingError("Could not check for stale projects: Docker could not be queried.", [
+                    "Check that Docker is running and its current context is reachable",
+                    "Verify with: docker ps",
+                ]);
+            }
             if (options.prune) {
                 const force = Boolean(options.force);
                 if (!(await confirmPrune(report.staleProjects, { ...options, force })))
@@ -233,16 +241,19 @@ export const projectsCommand = attachNoPositionalHint(addYesOption(new Command("
             if (options.json)
                 console.log(JSON.stringify(createMachineEnvelope({ projects })));
             else if (!projects.length)
-                console.log("No Flisk projects are running.");
-            else
+                console.log("Not in a Flisk project; no Flisk projects are running on this machine. Run `flisk project --yes` to create one.");
+            else {
+                console.log(`Not in a Flisk project; ${projects.length} ${projects.length === 1 ? "project is" : "projects are"} running on this machine:`);
                 for (const project of projects)
                     console.log(`${project.path}\t${project.stackCount} stacks\t${project.state}`);
+            }
             return;
         }
         const projectRoot = root ?? (options.json ? undefined : requireProjectRoot());
         if (!projectRoot) {
             throw errorFactories.notInProject();
         }
+        readProjectJson(projectRoot, { rejectInvalid: true });
         const outDir = join(projectRoot, ".flisk", ".flisk-out");
         // A local-process project never gets the Tilt master configs (#4434): `flisk up` runs its services on the
         // host, so asking for them would report a project as unconfigured over files it must never have.
