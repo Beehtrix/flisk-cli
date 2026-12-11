@@ -150,8 +150,8 @@ import {
   SERVICE_MANIFEST_SCHEMA_URL,
   SERVICE_MANIFEST_SCHEMA_VERSION,
 } from "../utils/service-manifest.js";
-import { discoverResources, discoverServiceManifestPaths } from "../utils/services.js";
 import { IMAGE_REFERENCE_PATTERN } from "../utils/service-manifest-generated-fields.js";
+import { discoverResources, discoverServiceManifestPaths } from "../utils/services.js";
 import { suggestClosest } from "../utils/suggestions.js";
 import { trimChars, trimEndChars, trimStartChars } from "../utils/trim-chars.js";
 import {
