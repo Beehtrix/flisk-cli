@@ -54,6 +54,7 @@ import {
 } from "./native-runtime.js";
 import { installGuidance } from "./package-script-programs.js";
 import { findPortOccupant } from "./port-occupant.js";
+import { type ProfileSelection, profileJsonFields } from "./profiles.js";
 import { readProjectNameOrUndefined } from "./project-reader.js";
 import { runDatabaseUses, writeRunDatabases } from "./run-databases.js";
 import { databaseResourceNames, namesSharedPlatformPostgres } from "./shared-platform-postgres.js";
@@ -149,6 +150,9 @@ export interface NativeUpInput {
   dependencies: string[];
   stackName?: string;
   only?: string[];
+  /** Services a profile kept out of `selected`, and the `--profile` names; both are reported by the --json dry run (#355). */
+  skipped?: ProfileSelection["skipped"];
+  profiles?: string[];
   /** The env file of the run (`--env-file`), else the project .env when it exists. */
   envFilePath?: string;
   dryRun?: boolean;
@@ -667,6 +671,7 @@ export async function nativeUpDryRun(run: NativeUpRun): Promise<void> {
     stack: input.stackName ?? null,
     services: run.serviceNames,
     ...(input.only ? { requested: input.only, declaredDependencies: input.dependencies } : {}),
+    ...profileJsonFields(input.skipped ?? [], input.profiles),
     startOrder: run.startOrder,
     ...(run.containers.length > 0
       ? { containers: run.containers.map((service) => service.name) }
